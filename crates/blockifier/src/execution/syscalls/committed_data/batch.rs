@@ -3,9 +3,10 @@ use std::collections::HashMap;
 
 use starknet_types_core::felt::Felt;
 
+#[cfg(any(test, feature = "testing"))]
+use super::CommittedDataSet;
 use super::{
     CommittedDataError,
-    CommittedDataSet,
     CommittedDataWitness,
     MAX_COMMITTED_DATA_READ_KEYS,
     MAX_COMMITTED_DATA_WITNESSES,
@@ -62,6 +63,7 @@ impl CommittedDataBatchProof {
         }
         Ok(result)
     }
+    #[cfg(any(test, feature = "testing"))]
     pub fn from_dataset(
         tree: &CommittedDataSet,
         keys: &[Felt],

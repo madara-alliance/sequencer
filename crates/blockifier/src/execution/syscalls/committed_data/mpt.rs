@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use starknet_types_core::felt::Felt;
 use starknet_types_core::hash::{Poseidon, StarkHash};
 
+#[cfg(any(test, feature = "testing"))]
 use super::CommittedDataError;
 
 /// Same key domain as the OS Patricia implementation.
@@ -22,6 +23,7 @@ pub struct CommittedDataSibling {
     pub hash: Felt,
 }
 
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Copy, Debug)]
 struct Branch {
     bit: u8,
@@ -167,12 +169,14 @@ impl CommittedDataWitness {
 
 /// Sorted nonzero entries and compact binary nodes. Edge commitments are derived
 /// from child heights and key prefixes, using the standard Starknet encoding.
+#[cfg(any(test, feature = "testing"))]
 #[derive(Debug)]
 pub struct CommittedDataSet {
     entries: Vec<CommittedDataEntry>,
     branches: Vec<Branch>,
     root: Felt,
 }
+#[cfg(any(test, feature = "testing"))]
 impl CommittedDataSet {
     /// Sorts keys and rejects duplicates. Input order never changes the root.
     pub fn new(mut entries: Vec<CommittedDataEntry>) -> Result<Self, CommittedDataError> {
@@ -268,6 +272,7 @@ impl CommittedDataSet {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
 fn critical_bit(first: Felt, last: Felt) -> Option<u8> {
     first.to_bytes_be().iter().zip(last.to_bytes_be()).enumerate().find_map(|(i, (&a, b))| {
         let xor = a ^ b;
@@ -275,6 +280,7 @@ fn critical_bit(first: Felt, last: Felt) -> Option<u8> {
     })
 }
 
+#[cfg(any(test, feature = "testing"))]
 fn build(
     entries: &[CommittedDataEntry],
     offset: u32,
