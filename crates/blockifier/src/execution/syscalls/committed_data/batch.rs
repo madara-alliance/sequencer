@@ -16,8 +16,6 @@ pub struct CommittedDataBatchProof {
     pub facts: HashMap<Felt, Vec<Felt>>,
     pub leaves: Vec<Felt>,
     pub indices: Vec<usize>,
-    pub branches: usize,
-    pub branch_hashes: Vec<Felt>,
 }
 impl CommittedDataBatchProof {
     pub fn new(
@@ -38,13 +36,7 @@ impl CommittedDataBatchProof {
         if keys.is_empty() || keys.len() > MAX_COMMITTED_DATA_WITNESSES {
             return Err(CommittedDataError::InvalidLength);
         }
-        let mut result = Self {
-            facts: HashMap::new(),
-            leaves: vec![],
-            indices: vec![],
-            branches: 0,
-            branch_hashes: vec![],
-        };
+        let mut result = Self { facts: HashMap::new(), leaves: vec![], indices: vec![] };
         let mut unique = HashMap::new();
         for &key in keys {
             let index = if let Some(&index) = unique.get(&key) {
@@ -68,9 +60,6 @@ impl CommittedDataBatchProof {
             };
             result.indices.push(index);
         }
-        result.branch_hashes = result.facts.keys().copied().collect();
-        result.branch_hashes.sort_unstable();
-        result.branches = result.branch_hashes.len();
         Ok(result)
     }
     pub fn from_dataset(

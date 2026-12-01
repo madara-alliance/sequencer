@@ -26,15 +26,14 @@ use super::vm_syscall_utils::SyscallExecutorBaseError;
 /// `starknet_keccak("committed_data_v1")`. Permanently reserved by this OS version.
 pub const COMMITTED_DATA_ADDRESS: Felt =
     Felt::from_hex_unchecked("0x6c5f4559c7041984537bc078c71443fdc58b2e1bab302b341ec12b3d2cec44");
-mod absence;
 mod sharing;
-#[allow(deprecated)]
-pub use absence::absence_os_resources;
-pub use absence::read_outcome;
-pub(crate) use absence::read_outcome_with_permission;
-pub use sharing::{CommittedDataReadSet, read_values_shared, resources_gas};
-#[allow(deprecated)]
-pub use sharing::{shared_request_resources, standard_path_resources};
+pub(crate) use sharing::read_outcome_with_permission;
+pub use sharing::{
+    CommittedDataReadSet,
+    read_values_shared,
+    read_values_shared as read_outcome,
+    resources_gas,
+};
 mod flat;
 pub use flat::CommittedDataFlatValue;
 mod pricing;
@@ -55,18 +54,6 @@ const RANGE_CHECK_SIERRA_GAS: u64 = 70;
 const POSEIDON_SIERRA_GAS: u64 = 491;
 const BITWISE_SIERRA_GAS: u64 = 583;
 
-/// Legacy cf40 full-height estimate for compatibility. Exact pricing requires the requested proof.
-#[deprecated(note = "PR10 estimate. Use read_values with authenticated witnesses for PR11 pricing.")]
-pub fn read_os_resources(
-    _height: usize,
-) -> cairo_vm::vm::runners::cairo_runner::ExecutionResources {
-    sharing::cf40_resources(1, 1)
-}
-#[deprecated(note = "PR10 estimate. Use read_values with authenticated witnesses for PR11 pricing.")]
-pub fn read_gas(_height: usize) -> u64 {
-    resources_gas(&sharing::cf40_resources(1, 1))
-}
-
 /// Bounded batch ABI: [root, number_of_keys, key_0, ...], returning [count, value_0, ...].
 pub const MAX_COMMITTED_DATA_READ_KEYS: usize = 1024;
 
@@ -85,20 +72,6 @@ pub fn read_keys(
         return Ok((&calldata[2..], true));
     }
     Err(SyscallExecutorBaseError::Revert { error_data: vec![INVALID_ARGUMENT_FELT] })
-}
-
-/// Legacy cf40 batch estimate. Exact pricing requires the requested proof, including edge siblings.
-#[deprecated(note = "PR10 estimate. Use read_values with authenticated witnesses for PR11 pricing.")]
-pub fn batch_os_resources(
-    count: usize,
-    unique: usize,
-    _branches: usize,
-) -> cairo_vm::vm::runners::cairo_runner::ExecutionResources {
-    sharing::cf40_resources(count, unique)
-}
-#[deprecated(note = "PR10 estimate. Use read_values with authenticated witnesses for PR11 pricing.")]
-pub fn batch_gas(count: usize, unique: usize, _branches: usize) -> u64 {
-    resources_gas(&sharing::cf40_resources(count, unique))
 }
 
 /// Shared VM/native dispatch. A batch fails as a whole; no partial values are returned.
@@ -228,19 +201,6 @@ pub struct CommittedDataWitnesses {
 /// Providers authenticate immutable datasets against the exact root before returning values.
 /// The OS never trusts this trait: it separately constrains the witness and syscall response.
 pub trait CommittedDataProvider: std::fmt::Debug + Send + Sync {
-    /// Allow remote providers to fetch a complete read before per-key absence classification.
-    /// This is only an I/O hint: value and proof authentication remain mandatory below.
-    fn prefetch(&self, _root: Felt, _keys: &[Felt]) -> Result<(), CommittedDataError> {
-        Ok(())
-    }
-    /// Authenticated absence evidence. Providers without this capability fail closed.
-    fn absence(
-        &self,
-        _root: Felt,
-        _key: Felt,
-    ) -> Result<Option<CommittedDataWitness>, CommittedDataError> {
-        Ok(None)
-    }
     /// Optional trusted-local fast path for present keys. Values and geometry must come from
     /// the same complete, root-authenticated publication. Never forward unverified remote rows.
     /// None retains proof authentication (including absence, old indexes and remote providers).
@@ -257,7 +217,6 @@ pub trait CommittedDataProvider: std::fmt::Debug + Send + Sync {
         root: Felt,
         keys: &[Felt],
     ) -> Result<CommittedDataBatchProof, CommittedDataError>;
-    fn value(&self, root: Felt, key: Felt) -> Result<Option<(Felt, usize)>, CommittedDataError>;
 }
 
 impl CommittedDataWitnesses {
@@ -281,30 +240,6 @@ impl CommittedDataWitnesses {
 
     pub fn from_provider(provider: Arc<dyn CommittedDataProvider>) -> Self {
         Self { witnesses: HashMap::new(), provider: Some(provider) }
-    }
-
-    pub fn value(
-        &self,
-        root: Felt,
-        index: Felt,
-    ) -> Result<Option<(Felt, usize)>, CommittedDataError> {
-        if !valid_key(index) {
-            return Err(CommittedDataError::InvalidWitness);
-        }
-        if let Some(witness) = self.get(root, index) {
-            return Ok(witness
-                .terminal_key
-                .is_none()
-                .then_some((witness.value, witness.siblings.len())));
-        }
-        let value = match &self.provider {
-            Some(provider) => provider.value(root, index),
-            None => Ok(None),
-        }?;
-        if value.is_some_and(|(_, height)| height > COMMITTED_DATA_TREE_HEIGHT) {
-            return Err(CommittedDataError::InvalidWitness);
-        }
-        Ok(value)
     }
 
     pub fn batch(
@@ -345,89 +280,6 @@ impl CommittedDataWitnesses {
     pub fn get(&self, root: Felt, index: Felt) -> Option<&CommittedDataWitness> {
         self.witnesses.get(&(root, index))
     }
-
-    /// A missing local witness is not evidence of absence. Always authenticate the terminal path.
-    pub fn absence(
-        &self,
-        root: Felt,
-        key: Felt,
-    ) -> Result<CommittedDataWitness, CommittedDataError> {
-        let witness = match self.get(root, key) {
-            Some(witness) => Some(witness.clone()),
-            None => match &self.provider {
-                Some(provider) => provider.absence(root, key)?,
-                None => None,
-            },
-        }
-        .ok_or(CommittedDataError::Unavailable { root, key })?;
-        if witness.root != root
-            || witness.key != key
-            || witness.terminal_key.is_none()
-            || !witness.verify()
-        {
-            return Err(CommittedDataError::InvalidWitness);
-        }
-        Ok(witness)
-    }
-}
-
-/// Shared VM/Native fast path. Missing data aborts execution instead of inventing a value.
-pub fn read_value(
-    use_committed_data: bool,
-    witnesses: &CommittedDataWitnesses,
-    selector: Felt,
-    calldata: &[Felt],
-    remaining_gas: &mut u64,
-    transaction_failure: &mut Option<CommittedDataError>,
-) -> Result<(Felt, usize), SyscallExecutorBaseError> {
-    let invalid = |info: &str| SyscallExecutorBaseError::InvalidSyscallInput {
-        input: selector,
-        info: info.into(),
-    };
-    if !use_committed_data {
-        let error = CommittedDataError::Disabled;
-        let syscall_error = invalid(&error.to_string());
-        transaction_failure.get_or_insert(error);
-        return Err(syscall_error);
-    }
-    validate_read_request(selector, calldata, *remaining_gas)?;
-    let (_, height) = match witnesses.value(calldata[0], calldata[1]) {
-        Ok(Some(value)) => value,
-        result => {
-            let error = result
-                .err()
-                .unwrap_or(CommittedDataError::Unavailable { root: calldata[0], key: calldata[1] });
-            let syscall_error = invalid(&error.to_string());
-            // This marker survives nested-call error handling. The transaction boundary must
-            // reject unavailable data rather than commit an unprovable reverted receipt.
-            transaction_failure.get_or_insert(error);
-            return Err(syscall_error);
-        }
-    };
-    let (values, _) = read_values_shared(
-        true,
-        witnesses,
-        &CommittedDataReadSet::default(),
-        selector,
-        calldata,
-        remaining_gas,
-        transaction_failure,
-    )?;
-    // The proof path supplies the authoritative value. The compatibility lookup supplies depth.
-    Ok((values[0], height))
-}
-
-/// Deterministic contract-input failures are ordinary syscall reverts in VM, Native and OS.
-/// Missing private data is intentionally excluded: it is a node/prover availability failure.
-pub fn validate_read_request(
-    selector: Felt,
-    calldata: &[Felt],
-    _remaining_gas: u64,
-) -> Result<(), SyscallExecutorBaseError> {
-    if selector != selector_from_name("get_value").0 || calldata.len() != 2 {
-        return Err(SyscallExecutorBaseError::Revert { error_data: vec![INVALID_ARGUMENT_FELT] });
-    }
-    Ok(())
 }
 
 /// Decodes a bounded witness list without trusting a JSON length or allocating without a cap.
@@ -601,7 +453,6 @@ mod tests {
                 assert!(tree.witness(Felt::from(index)).unwrap().verify());
             }
             assert!(tree.witness(Felt::from(count)).is_none());
-            assert_eq!(tree.branches().len(), count as usize - 1);
         }
     }
 
@@ -667,7 +518,7 @@ mod tests {
         let selector = selector_from_name("get_value").0;
         let mut failure = None;
         assert!(
-            read_value(
+            read_values(
                 true,
                 &cache,
                 selector,
@@ -680,16 +531,15 @@ mod tests {
         assert_eq!(gas, charge);
         assert!(matches!(failure, Some(CommittedDataError::Unavailable { .. })));
         assert_eq!(
-            read_value(true, &cache, selector, &[tree.root(), Felt::ZERO], &mut gas, &mut failure)
-                .unwrap(),
-            (Felt::from(42_u32), 0)
+            read_values(true, &cache, selector, &[tree.root(), Felt::ZERO], &mut gas, &mut failure)
+                .unwrap()
+                .0,
+            vec![Felt::from(42_u32)]
         );
         assert_eq!(gas, 0);
         assert!(
-            read_value(true, &cache, selector, &[tree.root(), Felt::ZERO], &mut gas, &mut failure)
+            read_values(true, &cache, selector, &[tree.root(), Felt::ZERO], &mut gas, &mut failure)
                 .is_err()
         );
-        assert!(cache.value(tree.root(), Felt::MAX).is_err());
-        assert!(cache.value(tree.root(), Felt::from(MAX_COMMITTED_DATA_VALUES)).unwrap().is_none());
     }
 }

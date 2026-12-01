@@ -159,7 +159,8 @@ mod tests {
                 Felt::from([1, 251, 252, 1000000][i as usize % 4]),
             ));
         }
-        let ladder: Vec<_> = (0..251).map(|bit| (Felt::TWO.pow(bit as u128), Felt::from(251))).collect();
+        let ladder: Vec<_> =
+            (0..251).map(|bit| (Felt::TWO.pow(bit as u128), Felt::from(251))).collect();
         for entries in [
             vec![(Felt::ONE, Felt::ONE)],
             vec![
@@ -261,9 +262,6 @@ mod tests {
                 assert_eq!(root, self.tree.root());
                 self.batches.fetch_add(1, Ordering::Relaxed);
                 CommittedDataBatchProof::from_dataset(&self.tree, keys)
-            }
-            fn value(&self, _: Felt, _: Felt) -> Result<Option<(Felt, usize)>, CommittedDataError> {
-                panic!("scalar provider not used")
             }
         }
         let tree = CommittedDataSet::new(vec![

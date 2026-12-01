@@ -494,7 +494,7 @@ async fn committed_data_batches_match_os_and_bound_resources() {
         let keys: Vec<_> =
             (0..count).map(|i| sparse.entries()[(i * 17) % sparse.entries().len()].0).collect();
         let proof = CommittedDataBatchProof::from_dataset(&sparse, &keys).unwrap();
-        cases.push((sparse.root(), keys, proof.unique_leaves(), proof.branches));
+        cases.push((sparse.root(), keys, proof.unique_leaves(), proof.facts.len()));
     }
     for (root, keys, _, _) in &cases {
         let mut args = vec![*root, Felt::from(keys.len())];

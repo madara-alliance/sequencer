@@ -718,9 +718,6 @@ fn committed_data_disabled_or_unavailable_rejects_transaction_without_state_chan
         > {
             Err(CommittedDataError::Provider("test provider unavailable".into()))
         }
-        fn value(&self, _: Felt, _: Felt) -> Result<Option<(Felt, usize)>, CommittedDataError> {
-            Err(CommittedDataError::Provider("test provider unavailable".into()))
-        }
     }
 
     for (version, (enabled, provider_failure)) in [
