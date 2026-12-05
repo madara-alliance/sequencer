@@ -30,6 +30,17 @@ pub fn install_compiler_binary(
         }
     }
 
+    install_pinned_compiler_binary(binary_name, cargo_install_args, out_dir);
+}
+
+/// Installs the requested source even when the shared directory has a compiler with the same
+/// semver. A public release and a patched git revision can report identical versions.
+pub fn install_pinned_compiler_binary(
+    binary_name: &str,
+    cargo_install_args: &[&str],
+    out_dir: &std::path::Path,
+) {
+    let binary_path = binary_path(out_dir, binary_name);
     let temp_cargo_path = TempDir::new().expect("Failed to create a temporary directory.");
     let post_install_file_path = temp_cargo_path.path().join("bin").join(binary_name);
 
