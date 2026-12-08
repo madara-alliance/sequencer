@@ -284,17 +284,10 @@ mod tests {
              0x1, 2 requested): flat index unavailable"
         );
         for (key, expected_batches) in [(Felt::ONE, 0), (Felt::TWO, 1)] {
-            let mut expected = CommittedDataBatchProof::from_dataset(&provider.tree, &[key])
+            let expected = CommittedDataBatchProof::from_dataset(&provider.tree, &[key])
                 .unwrap()
                 .priced_values(root, &[key], false)
                 .unwrap();
-            expected.1.n_steps += 530;
-            expected.1.n_memory_holes += 92;
-            *expected
-                .1
-                .builtin_instance_counter
-                .entry(cairo_vm::types::builtin_name::BuiltinName::range_check)
-                .or_default() += 22;
             let mut gas = resources_gas(&expected.1);
             let reads = CommittedDataReadSet::default();
             let actual = read_values_shared(

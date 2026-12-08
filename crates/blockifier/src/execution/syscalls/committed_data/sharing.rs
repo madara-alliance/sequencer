@@ -156,15 +156,15 @@ pub fn read_values_shared(
     } else {
         witnesses.priced_values(root, &cold, false).map_err(|error| availability(error, failure))?
     };
-    // Match the experimental Cairo cache/finalization reservation. A compiled bound
-    // and complete-PIE regressions are required before deployment.
-    let warm_occurrences = keys.len() - cold.len();
-    resources.n_steps += 86 * warm_occurrences + 450 + 80 * cold.len();
-    resources.n_memory_holes += 18 * warm_occurrences + 80 + 12 * cold.len();
+    // The proof quote already includes one occurrence per cold distinct key.
+    // Repeats (including duplicates in this call) only execute the hit path.
+    let hits = keys.len() - cold.len();
+    resources.n_steps += 76 * hits;
+    resources.n_memory_holes += 18 * hits;
     *resources
         .builtin_instance_counter
         .entry(cairo_vm::types::builtin_name::BuiltinName::range_check)
-        .or_default() += 5 * warm_occurrences + 16 + 6 * cold.len();
+        .or_default() += 5 * hits;
     charge_authenticated_read(selector, resources_gas(&resources), remaining_gas, failure)?;
     seen.witnesses
         .extend(cold.into_iter().zip(cold_values).map(|(key, value)| ((root, key), value)));
@@ -205,14 +205,14 @@ mod tests {
         };
         let pair = [Felt::ZERO, Felt::ONE];
         let cold = read(&CommittedDataReadSet::default(), &pair, u64::MAX).unwrap();
-        assert_eq!(cold, 398032);
+        assert_eq!(cold, 374202);
         for first in pair {
             let set = CommittedDataReadSet::default();
             read(&set, &[first], u64::MAX).unwrap();
             assert!(read(&set, &pair, cold - 1).is_err());
             assert_eq!(set.witness_keys(), vec![(tree.root(), first)]);
             assert_eq!(read(&set, &pair, cold).unwrap(), cold);
-            assert_eq!(read(&set, &pair, u64::MAX).unwrap(), 310760);
+            assert_eq!(read(&set, &pair, u64::MAX).unwrap(), 99300);
         }
         // For every subset, compare the same calldata before and after one additional hit.
         let request = [Felt::ZERO, Felt::ONE, Felt::THREE, Felt::ZERO];

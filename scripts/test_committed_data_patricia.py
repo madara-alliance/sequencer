@@ -126,15 +126,11 @@ def quote(root, keys, facts, entries, seen=frozenset()):
     assert a == sum(entries.get(key, 0) == 0 for key in cold)
     f = max(k+u-a-1, 0)
     assert 0 <= f <= h
-    if a:
-        f = max(k-1, 0)
-    steps = 2415 + 86*n + 231*u + 249*h + 287*a - 167*f
-    holes = 345 + 18*n + 31*u + 31*h + 50*a - 19*f
-    rc = 9 + 5*n + 16*u + 20*h + 28*a - 16*f
+    b = max(k-1, 0) if a else f
     forks = max(0, u-1) if a == 0 else 0
-    steps += 450 + 80*u - 144*forks
-    holes += 80 + 12*u - 24*forks
-    rc += 16 + 6*u - 6*forks
+    steps = (2670 if u else 800) + 76*n + 310*u + 242*h + 7*k + 249*a - 167*b - 54*(f-b) - 143*forks
+    holes = (405 if u else 150) + 18*n + 43*u + 31*h + 50*a - 19*b - 24*forks - 6*k
+    rc = (16 if u else 22) + 5*n + 22*u + 20*h + 28*a - 16*b - 6*forks
     charge = 100*steps + 10*holes + 70*rc + 491*h
     return Quote(charge, steps, holes, rc, h)
 
@@ -214,8 +210,8 @@ def check_partial_hits():
     root, facts = tree(entries)
     for warm in ([0], [1]):
         check(entries, warm, [0, 1])
-        assert quote(root, [0, 1], facts, entries).gas == 398032
-        assert quote(root, [0, 1], facts, entries, seen=warm).gas == 398032
+        assert quote(root, [0, 1], facts, entries).gas == 374202
+        assert quote(root, [0, 1], facts, entries, seen=warm).gas == 374202
     # A remaining divergent query can need a residual edge hash.
     for warm in ([0], [0, 1], [1, 1, 0]):
         check(entries, warm, [0, 1, 1 << 249, 0])

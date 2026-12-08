@@ -232,11 +232,21 @@ func committed_data_charge{range_check_ptr}(n: felt, u: felt, h: felt, a: felt, 
     let (floor) = binary_floor(u, a, k);
     assert_nn_le(a, u);
     assert_nn_le(floor, h);
+    // Fully warm calls skip the cold dictionary squash, powers and traversal.
+    if (u == 0) {
+        return (
+            charge=(800 + 76 * n) * STEP_GAS_COST + (150 + 18 * n) * MEMORY_HOLE_GAS_COST + (
+                22 + 5 * n
+            ) * RANGE_CHECK_GAS_COST,
+        );
+    }
     let (f) = charged_floor(floor, a, k);
     let (d) = shared_forks(u, a);
-    let steps = 2415 + 86 * n + 231 * u + 249 * h + 287 * a - 167 * f - 144 * d;
-    let holes = 345 + 18 * n + 31 * u + 31 * h + 50 * a - 19 * f - 24 * d;
-    let checks = 9 + 5 * n + 16 * u + 20 * h + 28 * a - 16 * f - 6 * d;
+    let steps = 2670 + 76 * n + 310 * u + 242 * h + 7 * k + 249 * a - 167 * f - 54 * (
+        floor - f
+    ) - 143 * d;
+    let holes = 405 + 18 * n + 43 * u + 31 * h + 50 * a - 19 * f - 24 * d - 6 * k;
+    let checks = 16 + 5 * n + 22 * u + 20 * h + 28 * a - 16 * f - 6 * d;
     return (
         charge=steps * STEP_GAS_COST + holes * MEMORY_HOLE_GAS_COST + checks *
         RANGE_CHECK_GAS_COST + h * POSEIDON_GAS_COST,
@@ -284,12 +294,7 @@ func committed_data_dispatch{
         committed_data_cold_dictionary(cold_keys_start, cold_values_start, committed_data_cold_count);
     }
     let (u, h, a, k) = committed_data_verify_cold(root, cold_start, dict_ptr, committed_data_cold_count);
-    let (base_charge) = committed_data_charge(count, u, h, a, k);
-    // Experimental reservation for cache bookkeeping/finalization. Must be bounded
-    // against complete PIEs before this candidate is eligible for deployment.
-    local charge = base_charge + (450 + 80 * u) * STEP_GAS_COST + (
-        80 + 12 * u
-    ) * MEMORY_HOLE_GAS_COST + (16 + 6 * u) * RANGE_CHECK_GAS_COST;
+    let (local charge) = committed_data_charge(count, u, h, a, k);
     local range_check_ptr = range_check_ptr;
     local poseidon_ptr: PoseidonBuiltin* = poseidon_ptr;
     local bitwise_ptr: BitwiseBuiltin* = bitwise_ptr;

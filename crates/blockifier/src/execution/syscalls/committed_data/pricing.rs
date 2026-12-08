@@ -68,38 +68,38 @@ impl ReadClass {
         if binary_floor > hashes || hashes > 2 * COMMITTED_DATA_TREE_HEIGHT * unique {
             return Err(CommittedDataError::InvalidWitness);
         }
-        // Removing the last matching key on an edge can expose a residual hash for
-        // the remaining absent queries. Do not also lose a present-leaf credit there.
-        let binary_floor = if absent == 0 { binary_floor } else { large.saturating_sub(1) };
+        // Removing the last matching key on an edge can expose a residual hash.
+        // For mixed reads only credit 54 steps of each additional guaranteed binary
+        // opening so that warming a key never raises the Sierra charge.
+        let billed = if absent == 0 { binary_floor } else { large.saturating_sub(1) };
+        let forks = if absent == 0 { unique.saturating_sub(1) } else { 0 };
+        // A present fork can disappear with a binary credit and no hash saving.
+        // Cap its credit at (310,43,22) - (167,19,16) in steps, holes and checks.
+        // Each small sibling saves 7 steps, each large one saves 6 holes.
+        // Each present terminal saves 11 steps. All but at most one absent
+        // terminal imply an empty fork or divergence costing <=75 instead of 112.
         let mut resources = base_resources(count, unique);
-        resources.n_steps += 249 * hashes + 287 * absent - 167 * binary_floor;
-        resources.n_memory_holes += 31 * hashes + 50 * absent - 19 * binary_floor;
+        resources.n_steps += 310 * unique + 242 * hashes + 7 * large + 249 * absent
+            - 167 * billed
+            - 54 * (binary_floor - billed)
+            - 143 * forks;
+        resources.n_memory_holes +=
+            43 * unique + 31 * hashes + 50 * absent - 19 * billed - 24 * forks - 6 * large;
         *resources.builtin_instance_counter.entry(BuiltinName::range_check).or_default() +=
-            20 * hashes + 28 * absent - 16 * binary_floor;
-        // In an all-present batch, U - 1 two-sided forks emit no siblings.
-        // Cairo enforces S + U <= H + 1 before applying this same reduction.
-        // Cap the structural savings (157, 25, 14) at the cold-key allowance
-        // (311, 43, 22) less one binary credit (167, 19, 16). A cache hit can
-        // remove both credits without removing any hash, e.g. adjacent small leaves.
-        if absent == 0 {
-            let shared_forks = unique.saturating_sub(1);
-            resources.n_steps -= 144 * shared_forks;
-            resources.n_memory_holes -= 24 * shared_forks;
-            *resources.builtin_instance_counter.entry(BuiltinName::range_check).or_default() -=
-                6 * shared_forks;
-        }
+            22 * unique + 20 * hashes + 28 * absent - 16 * billed - 6 * forks;
         resources.builtin_instance_counter.insert(BuiltinName::poseidon, hashes);
         Ok(resources)
     }
 }
 
+/// Every occurrence pays for lookup, value delivery and the carried dictionary.
+/// Only calls with cold keys build the powers table and verify a Patricia proof.
 pub(super) fn base_resources(count: usize, unique: usize) -> ExecutionResources {
-    // Fixed, occurrence and unique-key terms are payable for every valid plan.
-    // The compiled Cairo charge adds the nonnegative authenticated class terms.
+    let (steps, holes, checks) = if unique == 0 { (800, 150, 22) } else { (2670, 405, 16) };
     ExecutionResources {
-        n_steps: 2415 + 86 * count + 231 * unique,
-        n_memory_holes: 345 + 18 * count + 31 * unique,
-        builtin_instance_counter: [(BuiltinName::range_check, 9 + 5 * count + 16 * unique)].into(),
+        n_steps: steps + 76 * count,
+        n_memory_holes: holes + 18 * count,
+        builtin_instance_counter: [(BuiltinName::range_check, checks + 5 * count)].into(),
     }
 }
 
