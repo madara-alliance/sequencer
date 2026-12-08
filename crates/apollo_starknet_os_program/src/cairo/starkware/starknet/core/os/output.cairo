@@ -147,8 +147,9 @@ func serialize_os_output{
 }
 
 func os_carried_outputs_new(
-    messages_to_l1: MessageToL1Header*, messages_to_l2: MessageToL2Header*,
-    committed_data_cache: DictAccess*
+    messages_to_l1: MessageToL1Header*,
+    messages_to_l2: MessageToL2Header*,
+    committed_data_cache: DictAccess*,
 ) -> (os_carried_outputs: OsCarriedOutputs*) {
     let (fp_val, pc_val) = get_fp_and_pc();
     static_assert OsCarriedOutputs.SIZE == Args.SIZE;

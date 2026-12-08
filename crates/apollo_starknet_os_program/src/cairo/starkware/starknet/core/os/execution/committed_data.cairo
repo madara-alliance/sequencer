@@ -2,22 +2,32 @@
 // Authenticate new root/key reads immediately; reuse authenticated values within one block.
 from starkware.cairo.common.alloc import alloc
 from starkware.cairo.common.memcpy import memcpy
+
+// Import order determines the compiled OS layout. Keep these groups in order.
 from starkware.cairo.common.dict import DictAccess, dict_read, dict_write
-from starkware.cairo.common.default_dict import default_dict_new, default_dict_finalize
-from starkware.cairo.common.cairo_builtins import PoseidonBuiltin, BitwiseBuiltin
-from starkware.cairo.common.math import assert_nn, assert_lt_felt, assert_nn_le
+
+// Per-root cache initialization and finalization.
+from starkware.cairo.common.default_dict import default_dict_finalize, default_dict_new
+
+// Patricia verification.
+from starkware.cairo.common.cairo_builtins import BitwiseBuiltin, PoseidonBuiltin
+from starkware.cairo.common.math import assert_lt_felt, assert_nn, assert_nn_le
 from starkware.cairo.common.patricia_with_sponge import (
     patricia_update_constants_new,
     traverse_prev_tree,
 )
 from starkware.cairo.common.sponge_as_hash import SpongeHashBuiltin
 from starkware.starknet.core.os.output import OsCarriedOutputs
+
+// Syscall builtin pointers.
 from starkware.starknet.core.os.builtins import BuiltinPointers, SelectableBuiltins
+
+// Request and response layout.
 from starkware.starknet.common.new_syscalls import (
     CallContractRequest,
     CallContractResponse,
-    ResponseHeader,
     FailureReason,
+    ResponseHeader,
 )
 
 const COMMITTED_DATA_CONTRACT_ADDRESS = 0x6c5f4559c7041984537bc078c71443fdc58b2e1bab302b341ec12b3d2cec44;
@@ -121,9 +131,7 @@ func committed_data_finalize{
     return ();
 }
 
-func committed_data_finalize_caches{range_check_ptr}(
-    roots: DictAccess*, roots_end: DictAccess*
-) {
+func committed_data_finalize_caches{range_check_ptr}(roots: DictAccess*, roots_end: DictAccess*) {
     alloc_locals;
     if (roots == roots_end) {
         return ();
@@ -242,9 +250,8 @@ func committed_data_charge{range_check_ptr}(n: felt, u: felt, h: felt, a: felt, 
     }
     let (f) = charged_floor(floor, a, k);
     let (d) = shared_forks(u, a);
-    let steps = 2670 + 76 * n + 310 * u + 242 * h + 7 * k + 249 * a - 167 * f - 54 * (
-        floor - f
-    ) - 143 * d;
+    let steps = 2670 + 76 * n + 310 * u + 242 * h + 7 * k + 249 * a - 167 * f - 54 * (floor - f) -
+        143 * d;
     let holes = 405 + 18 * n + 43 * u + 31 * h + 50 * a - 19 * f - 24 * d - 6 * k;
     let checks = 16 + 5 * n + 22 * u + 20 * h + 28 * a - 16 * f - 6 * d;
     return (
@@ -291,9 +298,13 @@ func committed_data_dispatch{
     let (local cold_start) = default_dict_new(0);
     let dict_ptr = cold_start;
     with dict_ptr {
-        committed_data_cold_dictionary(cold_keys_start, cold_values_start, committed_data_cold_count);
+        committed_data_cold_dictionary(
+            cold_keys_start, cold_values_start, committed_data_cold_count
+        );
     }
-    let (u, h, a, k) = committed_data_verify_cold(root, cold_start, dict_ptr, committed_data_cold_count);
+    let (u, h, a, k) = committed_data_verify_cold(
+        root, cold_start, dict_ptr, committed_data_cold_count
+    );
     let (local charge) = committed_data_charge(count, u, h, a, k);
     local range_check_ptr = range_check_ptr;
     local poseidon_ptr: PoseidonBuiltin* = poseidon_ptr;
@@ -397,13 +408,13 @@ func execute_committed_data_call{
     return ();
 }
 
-from starkware.cairo.common.math_cmp import is_le_felt, is_le
+from starkware.cairo.common.math_cmp import is_le, is_le_felt
 from starkware.starknet.core.os.constants import (
     ERROR_INVALID_ARGUMENT,
-    STEP_GAS_COST,
     MEMORY_HOLE_GAS_COST,
-    RANGE_CHECK_GAS_COST,
     POSEIDON_GAS_COST,
+    RANGE_CHECK_GAS_COST,
+    STEP_GAS_COST,
 )
 
 func committed_data_failure{syscall_ptr: felt*, range_check_ptr}(remaining_gas: felt, error: felt) {

@@ -11,6 +11,8 @@ from starkware.cairo.common.cairo_builtins import (
 )
 from starkware.cairo.common.default_dict import default_dict_new
 from starkware.starknet.core.os.execution.committed_data import committed_data_finalize
+
+// Keep import groups in this order to preserve the compiled OS program hash.
 from starkware.cairo.common.dict import dict_new
 from starkware.cairo.common.dict_access import DictAccess
 from starkware.cairo.common.math import assert_not_equal
@@ -205,8 +207,9 @@ func execute_blocks{
     let (messages_to_l2: MessageToL2Header*) = alloc();
     let (committed_data_cache: DictAccess*) = default_dict_new(0);
     tempvar initial_carried_outputs = new OsCarriedOutputs(
-        messages_to_l1=messages_to_l1, messages_to_l2=messages_to_l2,
-        committed_data_cache=committed_data_cache
+        messages_to_l1=messages_to_l1,
+        messages_to_l2=messages_to_l2,
+        committed_data_cache=committed_data_cache,
     );
     let (
         contract_state_changes: DictAccess*, contract_class_changes: DictAccess*
