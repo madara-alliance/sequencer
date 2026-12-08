@@ -119,15 +119,20 @@ class Quote(NamedTuple):
     hashes: int
 
 
-def quote(root, keys, facts, entries):
-    n, u = len(keys), len(set(keys))
-    h, k, a = exact_class(root, set(keys), facts)
-    assert a == sum(entries.get(key, 0) == 0 for key in set(keys))
+def quote(root, keys, facts, entries, seen=frozenset()):
+    cold = set(keys) - set(seen)
+    n, u = len(keys), len(cold)
+    h, k, a = exact_class(root, cold, facts)
+    assert a == sum(entries.get(key, 0) == 0 for key in cold)
     f = max(k+u-a-1, 0)
     assert 0 <= f <= h
     steps = 2415 + 86*n + 231*u + 249*h + 287*a - 167*f
     holes = 345 + 18*n + 31*u + 31*h + 50*a - 19*f
     rc = 9 + 5*n + 16*u + 20*h + 28*a - 16*f
+    forks = max(0, u-1) if a == 0 else 0
+    steps += 450 + 80*u - 157*forks
+    holes += 80 + 12*u - 25*forks
+    rc += 16 + 6*u - 14*forks
     charge = 100*steps + 10*holes + 70*rc + 491*h
     return Quote(charge, steps, holes, rc, h)
 
@@ -140,7 +145,7 @@ def check(entries, keys, second_keys=None):
     assert result['values'] == [entries.get(key, 0) for key in keys]
     assert result['second_values'] == [entries.get(key, 0) for key in second_keys]
     first = quote(root, keys, facts, entries)
-    second = quote(root, second_keys, facts, entries)
+    second = quote(root, second_keys, facts, entries, seen=keys)
     assert 2**64-1-result['first_gas'] == first.gas
     assert result['first_gas']-result['second_gas'] == second.gas
     assert result['warm_steps'] <= second.steps and result['warm_rc'] <= second.checks
@@ -161,7 +166,7 @@ def rejects(fixture):
 
 
 def check_union():
-    # Each call authenticates and pays for its own union, even with a partial or full overlap.
+    # Authenticate only cold keys, with per-call charges including cache finalization.
     entries = {key: key+100 for key in range(16)}
     fixture = check(entries, [0, 1, 0], [0, 8])
     check(entries, [0, 1, 0])
@@ -173,8 +178,8 @@ def check_union():
     rejects({**fixture, 'root': root + 1, 'facts': {**facts, root + 1: facts[root]}})
     rejects({**fixture, 'facts': {**facts, root: (1, 2)}})
     rejects({**fixture, 'keys': [1 << 251]})
-    required = sum(quote(root, fixture[name], facts, entries).gas
-                   for name in ('keys', 'second_keys'))
+    required = (quote(root, fixture['keys'], facts, entries).gas +
+                quote(root, fixture['second_keys'], facts, entries, seen=fixture['keys']).gas)
     assert run({**fixture, 'gas': required})['second_gas'] == 0
     rejects({**fixture, 'gas': required - 1})
     print('PASS: Patricia union values, per-call charges, resource vectors and invalid proofs')

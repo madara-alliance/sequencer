@@ -1,6 +1,6 @@
 //! The block read set carries the private witnesses needed for replay.
-//! Each admitted request funds its own proof, regardless of prior reads.
-use std::collections::HashSet;
+//! Authenticate new root/key reads once; later calls pay cache bookkeeping only.
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use cairo_vm::vm::runners::cairo_runner::ExecutionResources;
@@ -9,7 +9,7 @@ use super::*;
 
 #[derive(Clone, Debug, Default)]
 struct ReadSet {
-    witnesses: HashSet<(Felt, Felt)>,
+    witnesses: HashMap<(Felt, Felt), Felt>,
 }
 
 /// One ordered block's charged (root, key) reads, including authenticated absence.
@@ -25,7 +25,7 @@ impl CommittedDataReadSet {
             .lock()
             .expect("Committed-data read set poisoned")
             .witnesses
-            .iter()
+            .keys()
             .copied()
             .collect();
         keys.sort_unstable();
@@ -98,7 +98,7 @@ fn cf40_paths(count: usize) -> ExecutionResources {
     }
 }
 
-/// Both selectors fund per-call authentication. Publish the block witness set only after payment.
+/// Both selectors authenticate cold keys. Publish cached values only after payment.
 pub fn read_values_shared(
     enabled: bool,
     witnesses: &CommittedDataWitnesses,
@@ -129,27 +129,50 @@ pub fn read_values_shared(
     }
     let requested: HashSet<_> = keys.iter().map(|key| (root, *key)).collect();
     let fits = |seen: &ReadSet| {
-        seen.witnesses.len() + requested.difference(&seen.witnesses).count()
+        seen.witnesses.len()
+            + requested.iter().filter(|key| !seen.witnesses.contains_key(key)).count()
             <= MAX_COMMITTED_DATA_WITNESSES
     };
-    if !fits(&read_set.0.lock().expect("Committed-data read set poisoned")) {
+    // Transaction execution owns an isolated fork; nested calls share its authenticated values.
+    let mut seen = read_set.0.lock().expect("Committed-data read set poisoned");
+    if !fits(&seen) {
         return Err(availability(CommittedDataError::TooManyWitnesses, failure));
     }
-    let minimum = resources_gas(&pricing::base_resources(keys.len(), requested.len()));
+    let mut cold: Vec<_> = requested
+        .iter()
+        .filter(|key| !seen.witnesses.contains_key(key))
+        .map(|(_, key)| *key)
+        .collect();
+    cold.sort_unstable();
+    let minimum = resources_gas(&pricing::base_resources(keys.len(), cold.len()));
     if *remaining_gas < minimum {
         return Err(availability(
             CommittedDataError::InsufficientGas { required: minimum, remaining: *remaining_gas },
             failure,
         ));
     }
-    let (values, resources) =
-        witnesses.priced_values(root, keys, batch).map_err(|error| availability(error, failure))?;
-    let mut seen = read_set.0.lock().expect("Committed-data read set poisoned");
-    if !fits(&seen) {
-        return Err(availability(CommittedDataError::TooManyWitnesses, failure));
-    }
+    let (cold_values, mut resources) = if cold.is_empty() {
+        (Vec::new(), pricing::base_resources(0, 0))
+    } else {
+        witnesses.priced_values(root, &cold, false).map_err(|error| availability(error, failure))?
+    };
+    // Match the experimental Cairo cache/finalization reservation. A compiled bound
+    // and complete-PIE regressions are required before deployment.
+    let warm_occurrences = keys.len() - cold.len();
+    resources.n_steps += 86 * warm_occurrences + 450 + 80 * cold.len();
+    resources.n_memory_holes += 18 * warm_occurrences + 80 + 12 * cold.len();
+    *resources
+        .builtin_instance_counter
+        .entry(cairo_vm::types::builtin_name::BuiltinName::range_check)
+        .or_default() += 5 * warm_occurrences + 16 + 6 * cold.len();
     charge_authenticated_read(selector, resources_gas(&resources), remaining_gas, failure)?;
-    seen.witnesses.extend(requested);
+    seen.witnesses
+        .extend(cold.into_iter().zip(cold_values).map(|(key, value)| ((root, key), value)));
+    let mut values = Vec::with_capacity(keys.len() + usize::from(batch));
+    if batch {
+        values.push(Felt::from(keys.len()));
+    }
+    values.extend(keys.iter().map(|key| seen.witnesses[&(root, *key)]));
     Ok((values, resources))
 }
 
@@ -157,7 +180,7 @@ pub fn read_values_shared(
 mod tests {
     use super::*;
     #[test]
-    fn repeated_reads_pay_for_both_outcomes_and_publish_only_paid_forks() {
+    fn repeated_reads_reuse_paid_presence_and_absence_only() {
         let tree = CommittedDataSet::new(vec![(Felt::ONE, Felt::from(100))]).unwrap();
         let witnesses = CommittedDataWitnesses::new(vec![
             tree.lookup_witness(Felt::ZERO),
@@ -185,8 +208,64 @@ mod tests {
         assert!(cold.n_memory_holes > 0);
         assert_eq!(call(&block, u64::MAX).unwrap().1, cold);
         block.replace_with(&accepted);
-        assert_eq!(call(&block, u64::MAX).unwrap().1, cold);
+        let warm = call(&block, u64::MAX).unwrap().1;
+        assert!(resources_gas(&warm) < resources_gas(&cold));
+        assert_eq!(
+            warm.builtin_instance_counter
+                .get(&cairo_vm::types::builtin_name::BuiltinName::poseidon)
+                .copied()
+                .unwrap_or(0),
+            0
+        );
         assert_eq!(block.witness_keys().len(), 2);
+    }
+
+    #[test]
+    fn warm_values_are_root_scoped_and_discarded_forks_do_not_leak() {
+        let first =
+            CommittedDataSet::new(vec![(Felt::ONE, Felt::from(100)), (Felt::TWO, Felt::from(200))])
+                .unwrap();
+        let second =
+            CommittedDataSet::new(vec![(Felt::ONE, Felt::from(101)), (Felt::TWO, Felt::from(200))])
+                .unwrap();
+        let witnesses = CommittedDataWitnesses::new(vec![
+            first.lookup_witness(Felt::ONE),
+            first.lookup_witness(Felt::TWO),
+            second.lookup_witness(Felt::ONE),
+        ])
+        .unwrap();
+        let read = |set: &CommittedDataReadSet, root, keys: &[Felt], mut gas: u64| {
+            let calldata: Vec<_> =
+                [root, Felt::from(keys.len())].into_iter().chain(keys.iter().copied()).collect();
+            read_values_shared(
+                true,
+                &witnesses,
+                set,
+                selector_from_name("get_values").0,
+                &calldata,
+                &mut gas,
+                &mut None,
+            )
+        };
+        let block = CommittedDataReadSet::default();
+        let (_, cold) = read(&block, first.root(), &[Felt::ONE], u64::MAX).unwrap();
+        let checkpoint = block.fork();
+        let (_, mixed) = read(&block, first.root(), &[Felt::ONE, Felt::TWO], u64::MAX).unwrap();
+        let (_, warm) = read(&block, first.root(), &[Felt::ONE, Felt::TWO], u64::MAX).unwrap();
+        assert!(resources_gas(&warm) < resources_gas(&mixed));
+        block.replace_with(&checkpoint);
+        assert_eq!(read(&block, first.root(), &[Felt::ONE, Felt::TWO], u64::MAX).unwrap().1, mixed);
+        let (changed, other_root) = read(&block, second.root(), &[Felt::ONE], u64::MAX).unwrap();
+        assert_eq!(changed, vec![Felt::ONE, Felt::from(101)]);
+        assert!(
+            other_root.builtin_instance_counter
+                [&cairo_vm::types::builtin_name::BuiltinName::poseidon]
+                > 0
+        );
+        let fresh = CommittedDataReadSet::default();
+        assert!(read(&fresh, first.root(), &[Felt::ONE], resources_gas(&cold) - 1).is_err());
+        assert!(fresh.is_empty());
+        assert_eq!(read(&fresh, first.root(), &[Felt::ONE], u64::MAX).unwrap().1, cold);
     }
 
     /// Both selectors consume the same block allowance; single reads keep their original gas.
@@ -238,14 +317,9 @@ mod tests {
             TransactionExecutorConfig::default(),
         );
         // Model the distinct keys admitted before this transaction without executing 65k calls.
-        executor
-            .block_context
-            .committed_data_read_set
-            .0
-            .lock()
-            .unwrap()
-            .witnesses
-            .extend((0..MAX_COMMITTED_DATA_WITNESSES).map(|key| (Felt::ONE, Felt::from(key))));
+        executor.block_context.committed_data_read_set.0.lock().unwrap().witnesses.extend(
+            (0..MAX_COMMITTED_DATA_WITNESSES).map(|key| ((Felt::ONE, Felt::from(key)), Felt::ZERO)),
+        );
         let nonce =
             executor.block_state.as_ref().unwrap().get_nonce_at(data.account_address).unwrap();
         assert!(matches!(executor.execute(&transaction), Err(TransactionExecutorError::BlockFull)));

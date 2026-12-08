@@ -510,7 +510,7 @@ mod tests {
                 .priced_values(tree.root(), &calldata[2..], true)
                 .unwrap()
                 .1,
-        );
+        ) + 64_000;
         let mut gas = charge;
         let mut failure = None;
         let (values, resources) =
@@ -662,7 +662,7 @@ mod tests {
                 .priced_values(tree.root(), &[Felt::ZERO], false)
                 .unwrap()
                 .1,
-        );
+        ) + 55_460;
         let mut gas = charge;
         let selector = selector_from_name("get_value").0;
         let mut failure = None;

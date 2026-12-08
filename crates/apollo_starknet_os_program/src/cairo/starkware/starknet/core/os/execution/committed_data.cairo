@@ -1,5 +1,5 @@
 // Standard Starknet Poseidon Patricia reads. Hints supply values and node preimages;
-// the OS independently authenticates each call before returning values and remaining gas.
+// Authenticate new root/key reads immediately; reuse authenticated values within one block.
 from starkware.cairo.common.alloc import alloc
 from starkware.cairo.common.memcpy import memcpy
 from starkware.cairo.common.dict import DictAccess, dict_read, dict_write
@@ -25,6 +25,36 @@ const COMMITTED_DATA_TREE_HEIGHT = 251;
 const MAX_COMMITTED_DATA_READ_KEYS = 1024;
 const COMMITTED_DATA_GET_VALUE_SELECTOR = 1088514629534027837943348492744869453336870381453867699032131389309368223152;
 const COMMITTED_DATA_GET_VALUES_SELECTOR = 915235083203333064963171029839308968026302113527340519125611694343636180392;
+
+// Values are immutable pointers, so zero/absence can be cached without a sentinel clash.
+struct CommittedDataRootCache {
+    start: DictAccess*,
+    end: DictAccess*,
+}
+
+func committed_data_root_cache{committed_data_cache: DictAccess*}(root: felt) -> (
+    start: DictAccess*, end: DictAccess*
+) {
+    let (cached) = dict_read{dict_ptr=committed_data_cache}(key=root);
+    if (cached == 0) {
+        let (start) = default_dict_new(0);
+        return (start=start, end=start);
+    }
+    let certificate = cast(cached, CommittedDataRootCache*);
+    return (start=certificate.start, end=certificate.end);
+}
+
+// The per-call verifier sees only newly encountered keys. The carried dictionary
+// separately constrains references used by warm reads at block finalization.
+func committed_data_cold_dictionary{dict_ptr: DictAccess*}(
+    keys: felt*, values: felt*, count: felt
+) {
+    if (count == 0) {
+        return ();
+    }
+    dict_write(key=keys[0], new_value=cast(values, felt));
+    return committed_data_cold_dictionary(keys + 1, values + 1, count - 1);
+}
 
 func committed_data_collect{
     range_check_ptr, leaf_cache: DictAccess*, cold_keys: felt*, cold_values: felt*
@@ -81,9 +111,28 @@ func count_large_siblings{range_check_ptr}(siblings: felt*, size: felt, large: f
 func committed_data_finalize{
     range_check_ptr, bitwise_ptr: BitwiseBuiltin*, poseidon_ptr: PoseidonBuiltin*
 }(start: DictAccess*, end: DictAccess*) {
-    // Successful calls use private leaf dictionaries. The carried pointer is unchanged.
-    assert start = end;
+    if (start == end) {
+        return ();
+    }
+    %{ StartCommittedDataFinalization %}
+    let (roots, roots_end) = default_dict_finalize(start, end, 0);
+    committed_data_finalize_caches(roots, roots_end);
+    %{ EndCommittedDataFinalization %}
     return ();
+}
+
+func committed_data_finalize_caches{range_check_ptr}(
+    roots: DictAccess*, roots_end: DictAccess*
+) {
+    alloc_locals;
+    if (roots == roots_end) {
+        return ();
+    }
+    local next: DictAccess* = roots + DictAccess.SIZE;
+    local end: DictAccess* = roots_end;
+    let certificate = cast(roots.new_value, CommittedDataRootCache*);
+    default_dict_finalize(certificate.start, certificate.end, 0);
+    return committed_data_finalize_caches(next, end);
 }
 
 // A single bounded request owns the entire chronological dictionary.
@@ -119,11 +168,31 @@ func committed_data_verify{
     local s = siblings - siblings_start;
     local h = (hash_ptr - hash_start) / SpongeHashBuiltin.SIZE;
     assert_nn_le(h, 2 * COMMITTED_DATA_TREE_HEIGHT * committed_data_count);
-    assert_nn_le(s, h + 2 * absent);
+    // For present leaves, the minimal subtree has exactly U - 1 two-sided
+    // forks. Those hash openings cannot emit siblings. Canonical maximal
+    // descents emit one word per compressed edge. Enforce the bound here,
+    // so a hint cannot select a more expensive descent at the cheaper price.
+    if (absent == 0) {
+        assert_nn_le(s + committed_data_count, h + 1);
+    } else {
+        assert_nn_le(s, h + 2 * absent);
+    }
     let (large) = count_large_siblings(siblings_start, s, 0);
     let poseidon_ptr = cast(hash_ptr, PoseidonBuiltin*);
     %{ EndCommittedDataFinalization %}
     return (unique=committed_data_count, hashes=h, absent=absent, large=large);
+}
+
+func committed_data_verify_cold{
+    range_check_ptr, bitwise_ptr: BitwiseBuiltin*, poseidon_ptr: PoseidonBuiltin*
+}(root: felt, start: DictAccess*, end: DictAccess*, count: felt) -> (
+    unique: felt, hashes: felt, absent: felt, large: felt
+) {
+    if (count == 0) {
+        assert start = end;
+        return (unique=0, hashes=0, absent=0, large=0);
+    }
+    return committed_data_verify(root, start, end);
 }
 
 func binary_floor(unique: felt, absent: felt, large: felt) -> (floor: felt) {
@@ -134,6 +203,16 @@ func binary_floor(unique: felt, absent: felt, large: felt) -> (floor: felt) {
     return (floor=total - 1);
 }
 
+func shared_forks(u: felt, a: felt) -> (discount: felt) {
+    if (a != 0) {
+        return (discount=0);
+    }
+    if (u == 0) {
+        return (discount=0);
+    }
+    return (discount=u - 1);
+}
+
 // Coefficients combine the compiled step, hole, range-check and Poseidon envelopes.
 func committed_data_charge{range_check_ptr}(n: felt, u: felt, h: felt, a: felt, k: felt) -> (
     charge: felt
@@ -141,9 +220,10 @@ func committed_data_charge{range_check_ptr}(n: felt, u: felt, h: felt, a: felt, 
     let (f) = binary_floor(u, a, k);
     assert_nn_le(a, u);
     assert_nn_le(f, h);
-    let steps = 2415 + 86 * n + 231 * u + 249 * h + 287 * a - 167 * f;
-    let holes = 345 + 18 * n + 31 * u + 31 * h + 50 * a - 19 * f;
-    let checks = 9 + 5 * n + 16 * u + 20 * h + 28 * a - 16 * f;
+    let (d) = shared_forks(u, a);
+    let steps = 2415 + 86 * n + 231 * u + 249 * h + 287 * a - 167 * f - 157 * d;
+    let holes = 345 + 18 * n + 31 * u + 31 * h + 50 * a - 19 * f - 25 * d;
+    let checks = 9 + 5 * n + 16 * u + 20 * h + 28 * a - 16 * f - 14 * d;
     return (
         charge=steps * STEP_GAS_COST + holes * MEMORY_HOLE_GAS_COST + checks *
         RANGE_CHECK_GAS_COST + h * POSEIDON_GAS_COST,
@@ -175,8 +255,8 @@ func committed_data_dispatch{
     let (local references) = alloc();
     let cold_keys = cold_keys_start;
     let cold_values = cold_values_start;
-    let (local leaf_start) = default_dict_new(0);
-    let leaf_cache = leaf_start;
+    let (local leaf_start, leaf_end) = committed_data_root_cache(root);
+    let leaf_cache = leaf_end;
     with cold_keys, cold_values, leaf_cache {
         committed_data_collect(keys, count, references);
     }
@@ -184,8 +264,19 @@ func committed_data_dispatch{
     local committed_data_cold_values: felt* = cold_values_start;
     local committed_data_cold_count = cold_keys - cold_keys_start;
     %{ LoadCommittedDataDeferred %}
-    let (u, h, a, k) = committed_data_verify(root, leaf_start, leaf_cache);
-    let (local charge) = committed_data_charge(count, u, h, a, k);
+    local leaf_end_after: DictAccess* = leaf_cache;
+    let (local cold_start) = default_dict_new(0);
+    let dict_ptr = cold_start;
+    with dict_ptr {
+        committed_data_cold_dictionary(cold_keys_start, cold_values_start, committed_data_cold_count);
+    }
+    let (u, h, a, k) = committed_data_verify_cold(root, cold_start, dict_ptr, committed_data_cold_count);
+    let (base_charge) = committed_data_charge(count, u, h, a, k);
+    // Experimental reservation for cache bookkeeping/finalization. Must be bounded
+    // against complete PIEs before this candidate is eligible for deployment.
+    local charge = base_charge + (450 + 80 * u) * STEP_GAS_COST + (
+        80 + 12 * u
+    ) * MEMORY_HOLE_GAS_COST + (16 + 6 * u) * RANGE_CHECK_GAS_COST;
     local range_check_ptr = range_check_ptr;
     local poseidon_ptr: PoseidonBuiltin* = poseidon_ptr;
     local bitwise_ptr: BitwiseBuiltin* = bitwise_ptr;
@@ -196,6 +287,8 @@ func committed_data_dispatch{
         assert sufficient = 1;
     }
     assert_nn(gas - charge);
+    tempvar certificate = new CommittedDataRootCache(start=leaf_start, end=leaf_end_after);
+    dict_write{dict_ptr=committed_data_cache}(key=root, new_value=cast(certificate, felt));
     return (gas=gas - charge, error=0);
 }
 

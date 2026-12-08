@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
 use blockifier::execution::syscalls::committed_data::{
+    CommittedDataReadSet,
     CommittedDataWitness,
     CommittedDataWitnesses,
-    read_values,
+    read_values_shared,
     resources_gas,
 };
 use blockifier::execution::syscalls::vm_syscall_utils::SyscallSelector;
@@ -112,6 +113,7 @@ fn validate_read_resources(
     collect_profiled_committed_data_calls(&trace, &mut measured_calls);
     let mut report = Vec::new();
     let mut heights = Vec::new();
+    let cache = CommittedDataReadSet::default();
     for call in measured_calls {
         let measured = &call["resources"];
         let (root, keys): (Felt, Vec<Felt>) =
@@ -120,9 +122,10 @@ fn validate_read_resources(
         let proof = witnesses.get(root, keys[0]).unwrap();
         let height = proof.siblings.len();
         let mut gas = u64::MAX;
-        let (_, extension) = read_values(
+        let (_, extension) = read_values_shared(
             true,
             witnesses,
+            &cache,
             starknet_api::abi::abi_utils::selector_from_name("get_value").0,
             &[root, keys[0]],
             &mut gas,
@@ -153,8 +156,11 @@ fn validate_read_resources(
         // rather than interpreting its placeholder zero as a measurement.
         assert!(
             poseidons
-                <= expected.builtin_instance_counter
-                    [&cairo_vm::types::builtin_name::BuiltinName::poseidon]
+                == expected
+                    .builtin_instance_counter
+                    .get(&cairo_vm::types::builtin_name::BuiltinName::poseidon)
+                    .copied()
+                    .unwrap_or(0)
         );
         let actual: cairo_vm::vm::runners::cairo_runner::ExecutionResources =
             serde_json::from_value(measured.clone()).unwrap();
@@ -178,7 +184,16 @@ fn validate_read_resources(
     for (actual, bound) in [("sierra", "sierra_bound"), ("proving", "proving_bound")] {
         let used: u64 = report.iter().map(|row| row[actual].as_u64().unwrap()).sum();
         let reserved: u64 = report.iter().map(|row| row[bound].as_u64().unwrap()).sum();
-        assert!(used + hole_gas <= reserved, "read budget including all PIE holes: {actual}");
+        let weights = if actual == "sierra" { &costs.builtins } else { &proving_costs };
+        let squash = get_gas_cost_from_vm_resources(
+            output.committed_data_finalizations.last().unwrap(),
+            &costs.base,
+            weights,
+        );
+        assert!(
+            used + squash + hole_gas <= reserved,
+            "read budget including all PIE holes: {actual}"
+        );
     }
     if let Some(path) = std::env::var_os("COMMITTED_DATA_RESOURCE_REPORT") {
         let report = serde_json::json!({
@@ -490,6 +505,12 @@ async fn committed_data_batches_match_os_and_bound_resources() {
             (root, keys, if height == 1 { count.min(2) } else { 1 }, height)
         })
         .collect();
+    // Separate invokes in the same block: 200 cold, 100 fully overlapping,
+    // then 50 overlapping + 50 new keys in the same root.
+    for range in [0..200, 0..100, 150..250] {
+        let keys = range.map(|i: usize| sparse.entries()[i].0).collect::<Vec<_>>();
+        cases.push((sparse.root(), keys, 0, 0));
+    }
     for count in [100, 150, 1024] {
         let keys: Vec<_> =
             (0..count).map(|i| sparse.entries()[(i * 17) % sparse.entries().len()].0).collect();
@@ -534,16 +555,23 @@ async fn committed_data_batches_match_os_and_bound_resources() {
     let mut calls = Vec::new();
     collect(&trace, &mut calls);
     assert_eq!(calls.len(), cases.len());
-    use blockifier::execution::syscalls::committed_data::{
-        CommittedDataReadSet,
-        read_values_shared,
-    };
     use cairo_vm::vm::runners::cairo_runner::ExecutionResources;
     let mut actual = ExecutionResources::default();
     let mut reserved = ExecutionResources::default();
     let cache = CommittedDataReadSet::default();
+    let mut seen = std::collections::HashSet::new();
+    let mut cold_calls = 0;
     for (profile, (root, keys, _, _)) in calls.iter().zip(cases) {
+        let before = seen.len();
+        seen.extend(keys.iter().map(|key| (root, *key)));
+        let cold = seen.len() > before;
+        cold_calls += usize::from(cold);
         let profile: ExecutionResources = serde_json::from_value(profile.clone()).unwrap();
+        let hash_builtin = cairo_vm::types::builtin_name::BuiltinName::poseidon;
+        assert_eq!(
+            profile.builtin_instance_counter.get(&hash_builtin).copied().unwrap_or(0) > 0,
+            cold
+        );
         actual += &profile;
         let mut calldata = vec![root, Felt::from(keys.len())];
         calldata.extend_from_slice(&keys);
@@ -558,10 +586,26 @@ async fn committed_data_batches_match_os_and_bound_resources() {
             &mut None,
         )
         .unwrap();
+        assert_eq!(
+            profile.builtin_instance_counter.get(&hash_builtin).copied().unwrap_or(0),
+            extra.builtin_instance_counter.get(&hash_builtin).copied().unwrap_or(0),
+        );
+        if root == sparse.root() {
+            eprintln!(
+                "sparse keys={} cold={} debit={} actual={profile:?}",
+                keys.len(),
+                seen.len() - before,
+                u64::MAX - gas
+            );
+        }
         reserved += &(&get_const_syscall_resources(SyscallSelector::CallContract) + &extra);
     }
-    // Immediate finalization is already inside each measured committed syscall.
-    assert_eq!(output.runner_output.committed_data_finalizations.len(), calls.len());
+    // The cold proofs are inside the syscall profiles. Only the final dictionary
+    // squash runs outside them and must be added to the measured work.
+    let phases = &output.runner_output.committed_data_finalizations;
+    assert_eq!(phases.len(), cold_calls + 1);
+    assert!(cold_calls < calls.len());
+    actual += phases.last().unwrap();
     // Conservatively include every PIE memory hole, including ordinary contract bytecode.
     actual.n_memory_holes = output.runner_output.cairo_pie.execution_resources.n_memory_holes;
     let constants =
@@ -581,7 +625,7 @@ async fn committed_data_batches_match_os_and_bound_resources() {
     eprintln!("committed-data call plus finalization actual={actual:?} reserved={reserved:?}");
 }
 
-/// Each of the four admitted transactions verifies three calls. Omitted reverts add no proof.
+/// Six successful reads per block share one proof. Omitted reverts cannot warm the cache.
 #[rstest::rstest]
 #[case::legacy_input(false)]
 #[case::per_block_input(true)]
@@ -633,7 +677,23 @@ async fn committed_data_shared_reads_follow_reverts_and_block_boundaries(
     let output = runner.run();
     output.perform_default_validations();
     output.runner_output.cairo_pie.run_validity_checks().unwrap();
-    assert_eq!(output.runner_output.committed_data_finalizations.len(), 12);
+    let trace = serde_json::to_value(&output.runner_output.txs_trace).unwrap();
+    let mut calls = Vec::new();
+    collect_profiled_committed_data_calls(&trace, &mut calls);
+    // txs_trace exposes only the final block. The phase list spans both.
+    assert_eq!(calls.len(), 6);
+    for (i, call) in calls.iter().enumerate() {
+        let hashes =
+            call["resources"]["builtin_instance_counter"]["poseidon_builtin"].as_u64().unwrap_or(0);
+        assert_eq!(hashes > 0, i == 0, "unexpected proof work at read {i}");
+    }
+    // One cold proof and one dictionary squash in each block.
+    let phases = &output.runner_output.committed_data_finalizations;
+    assert_eq!(phases.len(), 4);
+    let hash_builtin = cairo_vm::types::builtin_name::BuiltinName::poseidon;
+    for (i, phase) in phases.iter().enumerate() {
+        assert_eq!(phase.builtin_instance_counter[&hash_builtin] > 0, i % 2 == 0);
+    }
 }
 
 /// Zero-default reads execute in Cairo across blocks, including repeated mixed batches.

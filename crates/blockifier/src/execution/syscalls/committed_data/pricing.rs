@@ -1,8 +1,8 @@
 //! Exact per-call pricing for the experimental standard Patricia reader.
 //!
 //! A quote covers the call's dictionary, returned values and authenticated traversal. The OS
-//! independently derives the same class and constrains the returned gas. Earlier calls do not
-//! discount this work; the ordinary CallContract charge remains outside this reservation.
+//! independently derives the same class and constrains the returned gas. Only cold keys require
+//! traversal. The ordinary CallContract charge remains outside this reservation.
 //! These coefficients bound the compiled committed_data.cairo paths, including memory holes.
 //! Changes to those paths require rechecking the bound, not just adjusting measured averages.
 use cairo_vm::types::builtin_name::BuiltinName;
@@ -73,6 +73,16 @@ impl ReadClass {
         resources.n_memory_holes += 31 * hashes + 50 * absent - 19 * binary_floor;
         *resources.builtin_instance_counter.entry(BuiltinName::range_check).or_default() +=
             20 * hashes + 28 * absent - 16 * binary_floor;
+        // In an all-present batch, U - 1 two-sided forks emit no siblings.
+        // Cairo enforces S + U <= H + 1 before applying this same reduction.
+        // For zero/absent leaves retain the original edge-divergence bound.
+        if absent == 0 {
+            let shared_forks = unique.saturating_sub(1);
+            resources.n_steps -= 157 * shared_forks;
+            resources.n_memory_holes -= 25 * shared_forks;
+            *resources.builtin_instance_counter.entry(BuiltinName::range_check).or_default() -=
+                14 * shared_forks;
+        }
         resources.builtin_instance_counter.insert(BuiltinName::poseidon, hashes);
         Ok(resources)
     }
