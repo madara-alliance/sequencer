@@ -478,6 +478,10 @@ async fn committed_data_batches_match_os_and_bound_resources() {
     )
     .unwrap();
     witnesses.extend(sparse.entries().iter().map(|(key, _)| sparse.witness(*key).unwrap()));
+    // Warming one of two adjacent small leaves loses two discounts without saving a hash.
+    let adjacent =
+        CommittedDataSet::new(vec![(Felt::ZERO, Felt::ONE), (Felt::ONE, Felt::TWO)]).unwrap();
+    witnesses.extend([Felt::ZERO, Felt::ONE, Felt::THREE].map(|key| adjacent.lookup_witness(key)));
     builder.initial_state.block_context.committed_data_witnesses =
         Arc::new(CommittedDataWitnesses::new(witnesses.clone()).unwrap());
     builder.os_hints_config.committed_data_witnesses = witnesses.clone();
@@ -505,6 +509,11 @@ async fn committed_data_batches_match_os_and_bound_resources() {
             (root, keys, if height == 1 { count.min(2) } else { 1 }, height)
         })
         .collect();
+    for keys in
+        [vec![Felt::ZERO], vec![Felt::ZERO, Felt::ONE, Felt::THREE], vec![Felt::ZERO, Felt::ONE]]
+    {
+        cases.push((adjacent.root(), keys, 0, 0));
+    }
     // Separate invokes in the same block: 200 cold, 100 fully overlapping,
     // then 50 overlapping + 50 new keys in the same root.
     for range in [0..200, 0..100, 150..250] {
@@ -608,6 +617,14 @@ async fn committed_data_batches_match_os_and_bound_resources() {
     actual += phases.last().unwrap();
     // Conservatively include every PIE memory hole, including ordinary contract bytecode.
     actual.n_memory_holes = output.runner_output.cairo_pie.execution_resources.n_memory_holes;
+    assert!(actual.n_steps <= reserved.n_steps);
+    assert!(actual.n_memory_holes <= reserved.n_memory_holes);
+    for (builtin, count) in &actual.builtin_instance_counter {
+        assert!(
+            *count <= reserved.builtin_instance_counter.get(builtin).copied().unwrap_or(0),
+            "under-reserved {builtin:?}: actual={actual:?} reserved={reserved:?}"
+        );
+    }
     let constants =
         blockifier::blockifier_versioned_constants::VersionedConstants::create_for_testing();
     let gas = &constants.os_constants.gas_costs;
@@ -621,6 +638,9 @@ async fn committed_data_batches_match_os_and_bound_resources() {
             actual_gas <= reserved_gas,
             "call plus finalization: {actual:?}, reservation: {reserved:?}"
         );
+    }
+    if let Some(path) = std::env::var_os("COMMITTED_DATA_BATCH_PIE_PATH") {
+        output.runner_output.cairo_pie.write_zip_file(std::path::Path::new(&path), true).unwrap();
     }
     eprintln!("committed-data call plus finalization actual={actual:?} reserved={reserved:?}");
 }

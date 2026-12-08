@@ -68,6 +68,9 @@ impl ReadClass {
         if binary_floor > hashes || hashes > 2 * COMMITTED_DATA_TREE_HEIGHT * unique {
             return Err(CommittedDataError::InvalidWitness);
         }
+        // Removing the last matching key on an edge can expose a residual hash for
+        // the remaining absent queries. Do not also lose a present-leaf credit there.
+        let binary_floor = if absent == 0 { binary_floor } else { large.saturating_sub(1) };
         let mut resources = base_resources(count, unique);
         resources.n_steps += 249 * hashes + 287 * absent - 167 * binary_floor;
         resources.n_memory_holes += 31 * hashes + 50 * absent - 19 * binary_floor;
@@ -75,13 +78,15 @@ impl ReadClass {
             20 * hashes + 28 * absent - 16 * binary_floor;
         // In an all-present batch, U - 1 two-sided forks emit no siblings.
         // Cairo enforces S + U <= H + 1 before applying this same reduction.
-        // For zero/absent leaves retain the original edge-divergence bound.
+        // Cap the structural savings (157, 25, 14) at the cold-key allowance
+        // (311, 43, 22) less one binary credit (167, 19, 16). A cache hit can
+        // remove both credits without removing any hash, e.g. adjacent small leaves.
         if absent == 0 {
             let shared_forks = unique.saturating_sub(1);
-            resources.n_steps -= 157 * shared_forks;
-            resources.n_memory_holes -= 25 * shared_forks;
+            resources.n_steps -= 144 * shared_forks;
+            resources.n_memory_holes -= 24 * shared_forks;
             *resources.builtin_instance_counter.entry(BuiltinName::range_check).or_default() -=
-                14 * shared_forks;
+                6 * shared_forks;
         }
         resources.builtin_instance_counter.insert(BuiltinName::poseidon, hashes);
         Ok(resources)

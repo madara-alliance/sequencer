@@ -203,6 +203,18 @@ func binary_floor(unique: felt, absent: felt, large: felt) -> (floor: felt) {
     return (floor=total - 1);
 }
 
+// Mixed queries can gain a residual edge hash when a present key becomes warm.
+// Keep the full structural check, but only credit frontier siblings in that case.
+func charged_floor(f: felt, a: felt, k: felt) -> (discount: felt) {
+    if (a == 0) {
+        return (discount=f);
+    }
+    if (k == 0) {
+        return (discount=0);
+    }
+    return (discount=k - 1);
+}
+
 func shared_forks(u: felt, a: felt) -> (discount: felt) {
     if (a != 0) {
         return (discount=0);
@@ -217,13 +229,14 @@ func shared_forks(u: felt, a: felt) -> (discount: felt) {
 func committed_data_charge{range_check_ptr}(n: felt, u: felt, h: felt, a: felt, k: felt) -> (
     charge: felt
 ) {
-    let (f) = binary_floor(u, a, k);
+    let (floor) = binary_floor(u, a, k);
     assert_nn_le(a, u);
-    assert_nn_le(f, h);
+    assert_nn_le(floor, h);
+    let (f) = charged_floor(floor, a, k);
     let (d) = shared_forks(u, a);
-    let steps = 2415 + 86 * n + 231 * u + 249 * h + 287 * a - 167 * f - 157 * d;
-    let holes = 345 + 18 * n + 31 * u + 31 * h + 50 * a - 19 * f - 25 * d;
-    let checks = 9 + 5 * n + 16 * u + 20 * h + 28 * a - 16 * f - 14 * d;
+    let steps = 2415 + 86 * n + 231 * u + 249 * h + 287 * a - 167 * f - 144 * d;
+    let holes = 345 + 18 * n + 31 * u + 31 * h + 50 * a - 19 * f - 24 * d;
+    let checks = 9 + 5 * n + 16 * u + 20 * h + 28 * a - 16 * f - 6 * d;
     return (
         charge=steps * STEP_GAS_COST + holes * MEMORY_HOLE_GAS_COST + checks *
         RANGE_CHECK_GAS_COST + h * POSEIDON_GAS_COST,

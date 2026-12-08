@@ -126,13 +126,15 @@ def quote(root, keys, facts, entries, seen=frozenset()):
     assert a == sum(entries.get(key, 0) == 0 for key in cold)
     f = max(k+u-a-1, 0)
     assert 0 <= f <= h
+    if a:
+        f = max(k-1, 0)
     steps = 2415 + 86*n + 231*u + 249*h + 287*a - 167*f
     holes = 345 + 18*n + 31*u + 31*h + 50*a - 19*f
     rc = 9 + 5*n + 16*u + 20*h + 28*a - 16*f
     forks = max(0, u-1) if a == 0 else 0
-    steps += 450 + 80*u - 157*forks
-    holes += 80 + 12*u - 25*forks
-    rc += 16 + 6*u - 14*forks
+    steps += 450 + 80*u - 144*forks
+    holes += 80 + 12*u - 24*forks
+    rc += 16 + 6*u - 6*forks
     charge = 100*steps + 10*holes + 70*rc + 491*h
     return Quote(charge, steps, holes, rc, h)
 
@@ -205,7 +207,23 @@ def check_zero():
     print('PASS: zero and missing reads, mixed ordering, duplicates and maximum-size requests')
 
 
+def check_partial_hits():
+    # A small terminal sibling does not earn the large-sibling credit. One warm
+    # leaf can therefore remove two discounts without saving a Poseidon.
+    entries = {0: 1, 1: 2}
+    root, facts = tree(entries)
+    for warm in ([0], [1]):
+        check(entries, warm, [0, 1])
+        assert quote(root, [0, 1], facts, entries).gas == 398032
+        assert quote(root, [0, 1], facts, entries, seen=warm).gas == 398032
+    # A remaining divergent query can need a residual edge hash.
+    for warm in ([0], [0, 1], [1, 1, 0]):
+        check(entries, warm, [0, 1, 1 << 249, 0])
+    print('PASS: adjacent small leaves and mixed partial hits')
+
+
 def main():
+    check_partial_hits()
     check_union()
     check_zero()
     print('Singleton reference root:', hex(tree({0:PROGRAM.prime-1})[0]))

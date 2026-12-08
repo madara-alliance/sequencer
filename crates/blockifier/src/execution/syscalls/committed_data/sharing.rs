@@ -180,6 +180,59 @@ pub fn read_values_shared(
 mod tests {
     use super::*;
     #[test]
+    fn partial_hits_cannot_cost_more_than_a_cold_adjacent_pair() {
+        let tree =
+            CommittedDataSet::new(vec![(Felt::ZERO, Felt::ONE), (Felt::ONE, Felt::TWO)]).unwrap();
+        let witnesses = CommittedDataWitnesses::new(
+            [Felt::ZERO, Felt::ONE, Felt::THREE].map(|key| tree.lookup_witness(key)).to_vec(),
+        )
+        .unwrap();
+        let read = |set: &CommittedDataReadSet, keys: &[Felt], mut gas: u64| {
+            let calldata: Vec<_> = [tree.root(), Felt::from(keys.len())]
+                .into_iter()
+                .chain(keys.iter().copied())
+                .collect();
+            read_values_shared(
+                true,
+                &witnesses,
+                set,
+                selector_from_name("get_values").0,
+                &calldata,
+                &mut gas,
+                &mut None,
+            )
+            .map(|(_, resources)| resources_gas(&resources))
+        };
+        let pair = [Felt::ZERO, Felt::ONE];
+        let cold = read(&CommittedDataReadSet::default(), &pair, u64::MAX).unwrap();
+        assert_eq!(cold, 398032);
+        for first in pair {
+            let set = CommittedDataReadSet::default();
+            read(&set, &[first], u64::MAX).unwrap();
+            assert!(read(&set, &pair, cold - 1).is_err());
+            assert_eq!(set.witness_keys(), vec![(tree.root(), first)]);
+            assert_eq!(read(&set, &pair, cold).unwrap(), cold);
+            assert_eq!(read(&set, &pair, u64::MAX).unwrap(), 310760);
+        }
+        // For every subset, compare the same calldata before and after one additional hit.
+        let request = [Felt::ZERO, Felt::ONE, Felt::THREE, Felt::ZERO];
+        for mask in 0..8 {
+            let set = CommittedDataReadSet::default();
+            for (i, key) in request[..3].iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    read(&set, &[*key], u64::MAX).unwrap();
+                }
+            }
+            let before = read(&set.fork(), &request, u64::MAX).unwrap();
+            for key in &request[..3] {
+                let next = set.fork();
+                read(&next, &[*key], u64::MAX).unwrap();
+                assert!(read(&next, &request, before).unwrap() <= before);
+            }
+        }
+    }
+
+    #[test]
     fn repeated_reads_reuse_paid_presence_and_absence_only() {
         let tree = CommittedDataSet::new(vec![(Felt::ONE, Felt::from(100))]).unwrap();
         let witnesses = CommittedDataWitnesses::new(vec![
@@ -266,6 +319,119 @@ mod tests {
         assert!(read(&fresh, first.root(), &[Felt::ONE], resources_gas(&cold) - 1).is_err());
         assert!(fresh.is_empty());
         assert_eq!(read(&fresh, first.root(), &[Felt::ONE], u64::MAX).unwrap().1, cold);
+    }
+
+    #[test]
+    fn partial_read_reserves_proving_work_before_publishing_cache() {
+        use blockifier_test_utils::cairo_versions::{CairoVersion, RunnableCairo1};
+        use blockifier_test_utils::calldata::create_calldata;
+        use starknet_api::execution_resources::GasAmount;
+        use starknet_api::invoke_tx_args;
+
+        use crate::blockifier::config::TransactionExecutorConfig;
+        use crate::blockifier::transaction_executor::{
+            TransactionExecutor,
+            TransactionExecutorError,
+        };
+        use crate::context::BlockContext;
+        use crate::state::state_api::StateReader;
+        use crate::transaction::test_utils::{
+            create_test_init_data,
+            default_all_resource_bounds,
+            invoke_tx_with_default_flags,
+        };
+        use crate::transaction::transaction_execution::Transaction;
+        use crate::utils::get_gas_cost_from_vm_resources;
+
+        let tree =
+            CommittedDataSet::new(vec![(Felt::ZERO, Felt::ONE), (Felt::ONE, Felt::TWO)]).unwrap();
+        let mut context = BlockContext::create_for_testing();
+        context.use_committed_data = true;
+        context.committed_data_witnesses = Arc::new(
+            CommittedDataWitnesses::new(
+                [Felt::ZERO, Felt::ONE].map(|key| tree.lookup_witness(key)).to_vec(),
+            )
+            .unwrap(),
+        );
+        let args = [tree.root(), Felt::TWO, Felt::ZERO, Felt::ONE];
+        let run = |warm: bool, sierra: GasAmount, proving: GasAmount, used: (u64, u64)| {
+            let mut context = context.clone();
+            context.bouncer_config.block_max_capacity.sierra_gas = sierra;
+            context.bouncer_config.block_max_capacity.proving_gas = proving;
+            let data = create_test_init_data(
+                &context.chain_info,
+                CairoVersion::Cairo1(RunnableCairo1::Casm),
+            );
+            let tx = Transaction::Account(invoke_tx_with_default_flags(invoke_tx_args! {
+                sender_address: data.account_address,
+                resource_bounds: default_all_resource_bounds(),
+                calldata: create_calldata(COMMITTED_DATA_ADDRESS.try_into().unwrap(), "get_values", &args),
+            }));
+            let mut executor =
+                TransactionExecutor::new(data.state, context, TransactionExecutorConfig::default());
+            let set = &executor.block_context.committed_data_read_set;
+            let quote = |set: &CommittedDataReadSet, calldata: &[Felt]| {
+                let mut gas = u64::MAX;
+                read_values_shared(
+                    true,
+                    &executor.block_context.committed_data_witnesses,
+                    set,
+                    selector_from_name("get_values").0,
+                    calldata,
+                    &mut gas,
+                    &mut None,
+                )
+                .unwrap()
+                .1
+            };
+            let first = [tree.root(), Felt::ONE, Felt::ZERO];
+            quote(set, if warm { &args[..] } else { &first });
+            let extra = quote(&set.fork(), &args);
+            let before = set.witness_keys();
+            let nonce =
+                executor.block_state.as_ref().unwrap().get_nonce_at(data.account_address).unwrap();
+            // Consume one unit of the remaining capacity without changing the transaction cap.
+            let mut occupied = crate::bouncer::BouncerWeights::empty();
+            occupied.sierra_gas = GasAmount(used.0);
+            occupied.proving_gas = GasAmount(used.1);
+            executor.bouncer.lock().unwrap().set_bouncer_weights(occupied);
+            let result = executor.execute(&tx);
+            if used == (0, 0) {
+                assert!(result.unwrap().0.revert_error.is_none());
+                assert_eq!(executor.block_context.committed_data_read_set.witness_keys().len(), 2);
+            } else {
+                assert!(matches!(result, Err(TransactionExecutorError::BlockFull)), "{result:?}");
+                assert_eq!(executor.block_context.committed_data_read_set.witness_keys(), before);
+                assert_eq!(
+                    executor
+                        .block_state
+                        .as_ref()
+                        .unwrap()
+                        .get_nonce_at(data.account_address)
+                        .unwrap(),
+                    nonce
+                );
+            }
+            let weights = *executor.bouncer.lock().unwrap().get_bouncer_weights();
+            (weights, extra)
+        };
+        let (partial, partial_extra) = run(false, GasAmount::MAX, GasAmount::MAX, (0, 0));
+        let (warm, warm_extra) = run(true, GasAmount::MAX, GasAmount::MAX, (0, 0));
+        eprintln!("partial={partial:?} warm={warm:?}");
+        let base = &context.versioned_constants.os_constants.gas_costs.base;
+        let costs = &context.bouncer_config.builtin_weights.gas_costs;
+        let weighted = |r| get_gas_cost_from_vm_resources(r, base, costs);
+        assert_eq!(
+            partial.sierra_gas.0 - warm.sierra_gas.0,
+            resources_gas(&partial_extra) - resources_gas(&warm_extra)
+        );
+        assert_eq!(
+            partial.proving_gas.0 - warm.proving_gas.0,
+            weighted(&partial_extra) - weighted(&warm_extra)
+        );
+        run(false, partial.sierra_gas, partial.proving_gas, (0, 0));
+        run(false, partial.sierra_gas, partial.proving_gas, (1, 0));
+        run(false, partial.sierra_gas, partial.proving_gas, (0, 1));
     }
 
     /// Both selectors consume the same block allowance; single reads keep their original gas.
