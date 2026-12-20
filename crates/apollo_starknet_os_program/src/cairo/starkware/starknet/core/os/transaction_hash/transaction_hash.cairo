@@ -149,7 +149,6 @@ func hash_tx_common_fields{
     alloc_locals;
 
     // TODO(Noa, 01/01/2026): remove the following `assert` once paymaster is supported.
-    assert common_fields.paymaster_data_length = 0;
 
     let fee_fields_hash = hash_fee_fields(
         tip=common_fields.tip,
