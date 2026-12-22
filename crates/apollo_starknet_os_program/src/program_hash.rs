@@ -1,7 +1,8 @@
 use cairo_vm::program_hash::ProgramHashError as VmProgramHashError;
 use cairo_vm::types::errors::program_errors::ProgramError;
 use cairo_vm::types::program::Program;
-use serde::{Deserialize, Serialize};
+use cairo_vm::vm::runners::cairo_pie::StrippedProgram;
+pub use starknet_os_config::ProgramHashes;
 use starknet_types_core::felt::Felt;
 use starknet_types_core::hash::Blake2Felt252;
 
@@ -17,14 +18,6 @@ pub enum ProgramHashError {
     Program(#[from] ProgramError),
     #[error(transparent)]
     VmProgramHash(#[from] VmProgramHashError),
-}
-
-#[derive(Debug, Deserialize, Serialize, PartialEq)]
-pub struct ProgramHashes {
-    pub os: Felt,
-    pub virtual_os: Felt,
-    pub aggregator: Felt,
-    pub aggregator_with_prefix: Felt,
 }
 
 pub struct AggregatorHash {
@@ -49,30 +42,24 @@ fn pad_to_32_bytes(data: &[u8]) -> [u8; 32] {
 /// program data, matching the bootloader's Cairo implementation.
 // TODO(Avi): Move this function to cairo_vm and share logic with compute_program_hash_chain.
 pub fn compute_program_hash_blake(program: &Program) -> Result<Felt, ProgramHashError> {
-    let stripped_program = program.get_stripped_program()?;
+    compute_stripped_program_hash_blake(&program.get_stripped_program()?)
+}
 
-    let builtin_list: Vec<Felt> = stripped_program
-        .builtins
-        .iter()
-        .map(|b| Felt::from_bytes_be_slice(b.to_str().as_bytes()))
-        .collect();
-
-    let program_header = vec![
+/// Hash a PIE's actual program header and data. Reject relocatable data in external PIEs.
+pub fn compute_stripped_program_hash_blake(
+    program: &StrippedProgram,
+) -> Result<Felt, ProgramHashError> {
+    let mut data = Vec::with_capacity(3 + program.builtins.len() + program.data.len());
+    data.extend([
         Felt::from(BOOTLOADER_VERSION),
-        Felt::from(stripped_program.main),
-        Felt::from(stripped_program.builtins.len()),
-    ];
-
-    let program_data: Vec<Felt> = stripped_program
-        .data
-        .iter()
-        .map(|entry| entry.get_int_ref().copied().expect("Program data must contain felts."))
-        .collect();
-
-    let data_chain: Vec<Felt> =
-        program_header.into_iter().chain(builtin_list).chain(program_data).collect();
-
-    Ok(Blake2Felt252::encode_felt252_data_and_calc_blake_hash(&data_chain))
+        Felt::from(program.main),
+        Felt::from(program.builtins.len()),
+    ]);
+    data.extend(program.builtins.iter().map(|b| Felt::from_bytes_be_slice(b.to_str().as_bytes())));
+    for entry in &program.data {
+        data.push(*entry.get_int_ref().ok_or(VmProgramHashError::InvalidProgramData)?);
+    }
+    Ok(Blake2Felt252::encode_felt252_data_and_calc_blake_hash(&data))
 }
 
 pub fn compute_os_program_hash() -> Result<Felt, ProgramHashError> {

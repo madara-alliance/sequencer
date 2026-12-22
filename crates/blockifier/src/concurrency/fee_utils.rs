@@ -9,7 +9,7 @@ use crate::context::{BlockContext, TransactionContext};
 use crate::execution::call_info::CallInfo;
 use crate::fee::fee_utils::get_sequencer_balance_keys;
 use crate::state::cached_state::{ContractClassMapping, StateMaps};
-use crate::state::state_api::UpdatableState;
+use crate::state::state_api::{StateReader, UpdatableState};
 use crate::transaction::objects::TransactionExecutionInfo;
 use crate::transaction::transaction_execution::Transaction;
 
@@ -22,6 +22,26 @@ mod test;
 // [account_balance, 0, sequencer_balance, 0]
 pub(crate) const STORAGE_READ_SEQUENCER_BALANCE_INDICES: (usize, usize) = (2, 3);
 
+/// Read the ordered balance once, before admission. Admission and fee completion
+/// must agree on whether adding the fee changes the high word.
+pub(crate) fn deferred_sequencer_balance(
+    context: &TransactionContext,
+    info: &TransactionExecutionInfo,
+    state: &impl StateReader,
+) -> Option<(Felt, Felt)> {
+    if context.is_sequencer_the_sender() || info.fee_transfer_call_info.is_none() {
+        return None;
+    }
+    Some(
+        state
+            .get_fee_token_balance(
+                context.block_context.block_info.sequencer_address,
+                context.fee_token_address(),
+            )
+            .expect("Failed to read the sequencer balance for fee transfer"),
+    )
+}
+
 // Completes the fee transfer flow if needed (if the transfer was made in concurrent mode).
 pub fn complete_fee_transfer_flow(
     tx_context: &TransactionContext,
@@ -29,6 +49,7 @@ pub fn complete_fee_transfer_flow(
     state_diff: &mut StateMaps,
     state: &mut impl UpdatableState,
     tx: &Transaction,
+    sequencer_balance: Option<(Felt, Felt)>,
 ) {
     if tx_context.is_sequencer_the_sender() {
         // When the sequencer is the sender, we use the sequential (full) fee transfer.
@@ -36,17 +57,7 @@ pub fn complete_fee_transfer_flow(
     }
 
     if let Some(fee_transfer_call_info) = tx_execution_info.fee_transfer_call_info.as_mut() {
-        let sequencer_balance = state
-        .get_fee_token_balance(
-            tx_context.block_context.block_info.sequencer_address,
-            tx_context.fee_token_address()
-        )
-        // TODO(barak, 01/07/2024): Consider propagating the error.
-        .unwrap_or_else(|error| {
-            panic!(
-                "Access to storage failed. Probably due to a bug in Papyrus. {error:?}: {error}"
-            )
-        });
+        let sequencer_balance = sequencer_balance.expect("Missing deferred fee balance");
 
         // Fix the transfer call info.
         fill_sequencer_balance_reads(fee_transfer_call_info, sequencer_balance);

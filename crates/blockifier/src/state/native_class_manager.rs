@@ -1,5 +1,5 @@
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::time::Instant;
 
 use apollo_compilation_utils::class_utils::into_contract_class_for_compilation;
@@ -85,6 +85,14 @@ impl NativeClassManager {
         }
 
         let compiler_config = config.native_compiler_config.clone();
+        // On Apple Silicon the test process already reserves hundreds of GiB of
+        // virtual address space at fork. Darwin rejects a smaller RLIMIT_AS before
+        // exec. Adjust only this host's unit-test subprocess, retaining CPU/file limits.
+        #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+        let compiler_config = apollo_compile_to_native_types::SierraCompilationConfig {
+            max_memory_usage: 1 << 40,
+            ..compiler_config
+        };
         let compiler = Arc::new(SierraToNativeCompiler::new(compiler_config));
         if cairo_native_run_config.cairo_native_mode == CairoNativeMode::WaitOnCompilation {
             // Compilation requests are processed synchronously. No need to start the worker.

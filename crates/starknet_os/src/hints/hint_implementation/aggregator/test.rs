@@ -29,30 +29,30 @@ use crate::hint_processor::aggregator_hint_processor::{
     DataAvailability,
 };
 use crate::hints::hint_implementation::aggregator::utils::{
-    write_full_os_output,
     FullOsOutputsData,
     FullStateDiffWriter,
+    write_full_os_output,
 };
 use crate::hints::hint_implementation::kzg::utils::{
-    polynomial_coefficients_to_kzg_commitment,
     BLS_PRIME,
+    polynomial_coefficients_to_kzg_commitment,
 };
 use crate::hints::hint_implementation::output::{MAX_PAGE_SIZE, OUTPUT_ATTRIBUTE_FACT_TOPOLOGY};
 use crate::hints::hint_implementation::stateless_compression::utils::compress;
 use crate::io::os_output_types::{
     FullContractChanges,
     FullContractStorageUpdate,
-    TryFromOutputIter,
     N_UPDATES_SMALL_PACKING_BOUND,
+    TryFromOutputIter,
 };
-use crate::runner::{run_program, RunnerReturnObject};
+use crate::runner::{RunnerReturnObject, run_program};
 use crate::test_utils::cairo_runner::{
-    initialize_cairo_runner,
-    run_cairo_0_entrypoint,
     EndpointArg,
     EntryPointRunnerConfig,
     ImplicitArg,
     ValueArg,
+    initialize_cairo_runner,
+    run_cairo_0_entrypoint,
 };
 use crate::test_utils::coverage::expect_hint_coverage;
 use crate::test_utils::validations::validate_builtins;
@@ -537,13 +537,12 @@ fn combined_output_da(full_output: bool) -> Vec<Felt> {
             new_nonce: Nonce(Felt::from(8u8)),
             prev_class_hash: ClassHash(CLASS_HASH2_0),
             new_class_hash: ClassHash(CLASS_HASH2_0),
-            storage_changes: vec![
-                FullContractStorageUpdate {
-                    key: StorageKey(STORAGE_KEY4.try_into().unwrap()),
-                    prev_value: STORAGE_VALUE4_0,
-                    new_value: STORAGE_VALUE4_2,
-                },
-            ].into_iter()
+            storage_changes: vec![FullContractStorageUpdate {
+                key: StorageKey(STORAGE_KEY4.try_into().unwrap()),
+                prev_value: STORAGE_VALUE4_0,
+                new_value: STORAGE_VALUE4_2,
+            }]
+            .into_iter()
             // Write 256 values to test contract header packing with a large number of updates.
             .chain((0..Felt::from(N_UPDATES_SMALL_PACKING_BOUND).to_u32().unwrap()).map(|i| {
                 FullContractStorageUpdate {

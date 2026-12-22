@@ -20,6 +20,6 @@ if [[ -d "$TARGET_DIR/.git" && -d "$TARGET_DIR/api" && -d "$TARGET_DIR/proving-a
 fi
 
 rm -rf "$TARGET_DIR"
-git clone --filter=blob:none --sparse https://github.com/starkware-libs/starknet-specs.git "$TARGET_DIR"
+git clone --filter=blob:none --sparse --depth 1 --branch madara-0.14.3-1 https://github.com/madara-alliance/starknet-specs.git "$TARGET_DIR"
 git -C "$TARGET_DIR" checkout "$REV"
 git -C "$TARGET_DIR" sparse-checkout set api proving-api

@@ -9,8 +9,8 @@ use rstest::{fixture, rstest};
 use starknet_api::abi::abi_utils::{get_fee_token_var_address, get_storage_var_address};
 use starknet_api::contract_class::compiled_class_hash::HashVersion;
 use starknet_api::core::{ClassHash, ContractAddress};
-use starknet_api::test_utils::deploy_account::executable_deploy_account_tx;
 use starknet_api::test_utils::DEFAULT_STRK_L1_GAS_PRICE;
+use starknet_api::test_utils::deploy_account::executable_deploy_account_tx;
 use starknet_api::transaction::fields::ValidResourceBounds;
 use starknet_api::{
     calldata,
@@ -23,6 +23,7 @@ use starknet_api::{
     storage_key,
 };
 
+use crate::concurrency::TxIndex;
 use crate::concurrency::test_utils::{
     class_hash,
     contract_address,
@@ -33,7 +34,6 @@ use crate::concurrency::versioned_state::{
     ThreadSafeVersionedState,
     VersionedStateProxy,
 };
-use crate::concurrency::TxIndex;
 use crate::context::BlockContext;
 use crate::state::cached_state::{
     CachedState,
@@ -43,10 +43,10 @@ use crate::state::cached_state::{
 };
 use crate::state::errors::StateError;
 use crate::state::state_api::{State, StateReader, UpdatableState};
+use crate::test_utils::BALANCE;
 use crate::test_utils::contracts::{FeatureContractData, FeatureContractTrait};
 use crate::test_utils::dict_state_reader::DictStateReader;
 use crate::test_utils::initial_test_state::test_state;
-use crate::test_utils::BALANCE;
 use crate::transaction::account_transaction::AccountTransaction;
 use crate::transaction::objects::{HasRelatedFeeType, TransactionInfoCreator};
 use crate::transaction::test_utils::{default_all_resource_bounds, l1_resource_bounds};
@@ -219,6 +219,44 @@ fn test_versioned_state_proxy() {
     assert_eq!(
         versioned_state_proxys[15].get_compiled_class(class_hash).unwrap(),
         contract_class_v11
+    );
+}
+
+#[test]
+fn versioned_state_proxy_bulk_reads_preserve_versioned_writes_and_order() {
+    let contract_address = contract_address!("0x1");
+    let first_key = storage_key!(0x10_u8);
+    let second_key = storage_key!(0x11_u8);
+    let initial_first = felt!(1_u8);
+    let initial_second = felt!(2_u8);
+    let written_second = felt!(3_u8);
+    let initial_state = CachedState::new(DictStateReader {
+        storage_view: HashMap::from([
+            ((contract_address, first_key), initial_first),
+            ((contract_address, second_key), initial_second),
+        ]),
+        ..Default::default()
+    });
+    let versioned_state =
+        ThreadSafeVersionedState(Arc::new(Mutex::new(OptionalVersionedState::new(initial_state))));
+    versioned_state.pin_version(0).apply_writes(
+        &StateMaps {
+            storage: HashMap::from([((contract_address, second_key), written_second)]),
+            ..Default::default()
+        },
+        &HashMap::default(),
+    );
+
+    assert_eq!(
+        versioned_state
+            .pin_version(1)
+            .get_storage_many(&[
+                (contract_address, second_key),
+                (contract_address, first_key),
+                (contract_address, first_key),
+            ])
+            .unwrap(),
+        vec![written_second, initial_first, initial_first]
     );
 }
 

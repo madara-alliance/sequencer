@@ -1,0 +1,29 @@
+--- os.cairo
++++ os.cairo
+@@ -12 +11,0 @@
+-from starkware.cairo.common.default_dict import default_dict_new
+@@ -32 +30,0 @@
+-from starkware.starknet.core.os.execution.committed_data import committed_data_finalize
+@@ -206 +203,0 @@
+-    let (committed_data_cache: DictAccess*) = default_dict_new(0);
+@@ -208,3 +205 @@
+-        messages_to_l1=messages_to_l1,
+-        messages_to_l2=messages_to_l2,
+-        committed_data_cache=committed_data_cache,
++        messages_to_l1=messages_to_l1, messages_to_l2=messages_to_l2
+@@ -232,6 +226,0 @@
+-
+-    // Every cached certificate must originate from a verified miss in this block.
+-    committed_data_finalize(
+-        start=initial_carried_outputs.committed_data_cache,
+-        end=final_carried_outputs.committed_data_cache,
+-    );
+@@ -332,6 +320,0 @@
+-    // Execution permission is not chain configuration. Both inputs use the same syscall rules;
+-    // false only rejects runs that access the permanently reserved committed-data address.
+-    local use_committed_data;
+-    %{ LoadUseCommittedData %}
+-    assert use_committed_data * use_committed_data = use_committed_data;
+-
+@@ -346 +328,0 @@
+-        use_committed_data=use_committed_data,

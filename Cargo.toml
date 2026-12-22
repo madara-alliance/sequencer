@@ -110,6 +110,7 @@ members = [
   "crates/starknet_committer_and_os_cli",
   "crates/starknet_committer_cli",
   "crates/starknet_os",
+  "crates/starknet_os_config",
   "crates/starknet_os_flow_tests",
   "crates/starknet_patricia",
   "crates/starknet_patricia_storage",
@@ -253,15 +254,15 @@ c-kzg = "2.1.5"
 cached = "0.44.0"
 cairo-air = "1.1.0"
 cairo-felt = "0.9.1"
-cairo-lang-casm = "2.19.4"
-cairo-lang-runner = "2.19.4"
-cairo-lang-sierra = "2.19.4"
-cairo-lang-sierra-to-casm = "2.19.4"
-cairo-lang-starknet-classes = "2.19.4"
-cairo-lang-utils = "2.19.4"
-cairo-native = "0.9.0-rc.7"
+cairo-lang-casm = "=2.19.6"
+cairo-lang-runner = "=2.19.6"
+cairo-lang-sierra = "=2.19.6"
+cairo-lang-sierra-to-casm = "=2.19.6"
+cairo-lang-starknet-classes = "=2.19.6"
+cairo-lang-utils = "=2.19.6"
+cairo-native = { version = "=0.9.0-rc.9", git = "https://github.com/madara-alliance/cairo_native", tag = "madara-0.14.3-2" }
 cairo-program-runner-lib = "1.1.0"
-cairo-vm = "3.2.0"
+cairo-vm = "=3.2.0"
 camelpaste = "0.1.0"
 central_systest_blobs.path = "crates/central_systest_blobs"
 chrono = "0.4.26"
@@ -274,6 +275,7 @@ dashmap = "6.1.0"
 deadqueue = "0.2.4"
 defaultmap = "0.5.0"
 derive_more = "2.1.1"
+diffy = "0.5.0"
 digest = "0.10.7"
 enum-as-inner = "0.6.1"
 enum-assoc = "1.1.0"
@@ -334,8 +336,8 @@ paste = "1.0.15"
 phf = "0.11"
 pretty_assertions = "1.4.0"
 primitive-types = "0.12.1"
-privacy-circuit-verify-v1 = { package = "privacy-circuit-verify", git = "https://github.com/starkware-libs/proving-utils", tag = "v0.14.3-rust-bump" }
-privacy-prove = { git = "https://github.com/starkware-libs/proving-utils", tag = "v0.14.3-rust-bump" }
+privacy-circuit-verify-v1 = { package = "privacy-circuit-verify", git = "https://github.com/madara-alliance/proving-utils", tag = "madara-0.14.3-1" }
+privacy-prove = { git = "https://github.com/madara-alliance/proving-utils", tag = "madara-0.14.3-1" }
 proc-macro2 = "1.0"
 prometheus-parse = "0.2.4"
 prost = "0.12.1"
@@ -382,6 +384,7 @@ starknet_committer.path = "crates/starknet_committer"
 starknet_committer_and_os_cli.path = "crates/starknet_committer_and_os_cli"
 starknet_committer_cli.path = "crates/starknet_committer_cli"
 starknet_os.path = "crates/starknet_os"
+starknet_os_config = { path = "crates/starknet_os_config", version = "0.19.0-rc.2" }
 starknet_os_flow_tests.path = "crates/starknet_os_flow_tests"
 starknet_patricia.path = "crates/starknet_patricia"
 starknet_patricia_storage.path = "crates/starknet_patricia_storage"
@@ -460,3 +463,23 @@ inherits = "dev"
 as_conversions = "warn"
 await_holding_lock = "warn"
 await_holding_refcell_ref = "warn"
+
+[patch.crates-io]
+# Resolve the compiler, VM and native runner against the same Alliance Cairo sources.
+cairo-lang-casm = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-executable = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-execute-utils = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-lowering = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-primitive-token = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-primitive.1.0.0" }
+cairo-lang-runner = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-sierra = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-sierra-ap-change = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-sierra-gas = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-sierra-to-casm = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-sierra-type-size = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-starknet = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-starknet-classes = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+cairo-lang-utils = { git = "https://github.com/madara-alliance/cairo", tag = "madara-0.14.3-1-compiler.2.19.6" }
+
+# Keep standalone builds on the same Cairo PIE format and ZIP backport as Madara.
+cairo-vm = { git = "https://github.com/madara-alliance/cairo-vm", tag = "madara-0.14.3-1" }

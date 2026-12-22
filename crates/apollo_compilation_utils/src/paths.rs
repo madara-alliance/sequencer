@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-/// Returns `<cargo_tools_root>/<binary>-<version>/bin/<binary>`, where
+/// Returns `<cargo_tools_root>/<binary>-<version>-madara-0.14.3-1/bin/<binary>`, where
 /// `cargo_tools_root` resolves to `$CARGO_TOOLS_ROOT`, else `$CARGO_HOME/tools`,
 /// else `$HOME/.cargo/tools`.
 ///
@@ -12,8 +12,10 @@ use std::path::PathBuf;
 /// version is part of the path, so a version mismatch surfaces as "file not
 /// found" at startup rather than as a silent run against the wrong binary.
 pub fn binary_path(binary_name: &str, required_version: &str) -> PathBuf {
+    // Keep this cache key in sync with scripts/install_compiler_binaries.sh.
+    let suffix = "-madara-0.14.3-1";
     cargo_tools_root()
-        .join(format!("{binary_name}-{required_version}"))
+        .join(format!("{binary_name}-{required_version}{suffix}"))
         .join("bin")
         .join(binary_name)
 }

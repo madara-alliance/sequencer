@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use cairo_vm::types::program::Program;
-
-use crate::program_hash::ProgramHashes;
+pub use starknet_os_config::PROGRAM_HASHES;
 
 #[cfg(test)]
 mod cairo_formatting_test;
@@ -40,6 +39,11 @@ pub const VIRTUAL_OS_PROGRAM_BYTES: &[u8] =
 pub static OS_PROGRAM: LazyLock<Program> = LazyLock::new(|| {
     Program::from_bytes(OS_PROGRAM_BYTES, Some("main")).expect("Failed to load the OS bytes.")
 });
+/// The 0.14.3 OS with the 0.14.2 storage syscall costs. All other constants remain current.
+pub static LEGACY_STORAGE_OS_PROGRAM: LazyLock<Program> = LazyLock::new(|| {
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/starknet_os_legacy_storage_bytes"));
+    Program::from_bytes(bytes, Some("main")).expect("Failed to load the legacy storage OS bytes.")
+});
 pub static AGGREGATOR_PROGRAM: LazyLock<Program> = LazyLock::new(|| {
     Program::from_bytes(AGGREGATOR_PROGRAM_BYTES, Some("main"))
         .expect("Failed to load the aggregator bytes.")
@@ -47,11 +51,4 @@ pub static AGGREGATOR_PROGRAM: LazyLock<Program> = LazyLock::new(|| {
 pub static VIRTUAL_OS_PROGRAM: LazyLock<Program> = LazyLock::new(|| {
     Program::from_bytes(VIRTUAL_OS_PROGRAM_BYTES, Some("main"))
         .expect("Failed to load the virtual OS bytes.")
-});
-
-pub static PROGRAM_HASHES: LazyLock<ProgramHashes> = LazyLock::new(|| {
-    // As the program hash file may not exist at runtime, it's contents must be included at compile
-    // time.
-    serde_json::from_str(include_str!("program_hash.json"))
-        .expect("Failed to deserialize program_hash.json.")
 });

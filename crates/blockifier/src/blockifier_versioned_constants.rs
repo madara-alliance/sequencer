@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use apollo_config::dumping::{ser_param, SerializeConfig};
+use apollo_config::dumping::{SerializeConfig, ser_param};
 use apollo_config::{ParamPath, ParamPrivacyInput, SerializedParam};
 use cairo_vm::types::builtin_name::BuiltinName;
 use cairo_vm::vm::runners::cairo_runner::ExecutionResources;
@@ -19,7 +19,7 @@ use starknet_api::define_versioned_constants;
 use starknet_api::executable_transaction::TransactionType;
 use starknet_api::execution_resources::{GasAmount, GasVector};
 use starknet_api::hash::StarkHash;
-use starknet_api::transaction::fields::{hex_to_tip, GasVectorComputationMode, Tip};
+use starknet_api::transaction::fields::{GasVectorComputationMode, Tip, hex_to_tip};
 use starknet_api::versioned_constants_logic::VersionedConstantsTrait;
 use starknet_types_core::felt::Felt;
 use strum::IntoEnumIterator;
@@ -57,6 +57,28 @@ define_versioned_constants!(
     (V0_14_2, "../resources/blockifier_versioned_constants_0_14_2.json"),
     (V0_14_3, "../resources/blockifier_versioned_constants_0_14_3.json"),
 );
+
+/// Name accepted by both Madara and SNOS in place of an external constants file.
+pub const LEGACY_STORAGE_PROFILE: &str = "builtin:0.14.3-legacy-storage";
+
+/// Appchains may retain the prior storage pricing while using the 0.14.3 execution rules.
+/// Rebuild from the raw schedule so OS resource accounting and the derived syscall costs agree.
+pub static VERSIONED_CONSTANTS_V0_14_3_LEGACY_STORAGE: std::sync::LazyLock<VersionedConstants> =
+    std::sync::LazyLock::new(|| {
+        let mut current: RawVersionedConstants =
+            serde_json::from_str(VERSIONED_CONSTANTS_V0_14_3_JSON)
+                .expect("Invalid 0.14.3 constants");
+        let previous: RawVersionedConstants =
+            serde_json::from_str(VERSIONED_CONSTANTS_V0_14_2_JSON)
+                .expect("Invalid 0.14.2 constants");
+        for selector in [SyscallSelector::StorageRead, SyscallSelector::StorageWrite] {
+            current
+                .os_resources
+                .execute_syscalls
+                .insert(selector, previous.os_resources.execute_syscalls[&selector].clone());
+        }
+        current.into()
+    });
 
 pub type SyscallGasCostsMap = BTreeMap<SyscallSelector, RawSyscallGasCost>;
 

@@ -3,7 +3,7 @@
 # Versions are read from plain text files (the single source of truth for both Rust and shell).
 #
 # Each version is installed under its own --root so multiple versions can coexist:
-#   ${CARGO_TOOLS_ROOT:-$CARGO_HOME/tools}/<binary>-<version>/bin/<binary>
+#   ${CARGO_TOOLS_ROOT:-$CARGO_HOME/tools}/<binary>-<version>-madara-0.14.3-1/bin/<binary>
 # The script does not put anything on $PATH; callers that need the binary on
 # $PATH should use --dest.
 #
@@ -133,14 +133,19 @@ function atomic_install() {
 function install_compiler_if_needed() {
     local binary_name=$1
     local version=$2
-    local install_root="${CARGO_TOOLS_ROOT}/${binary_name}-${version}"
+    # A different source can report the same semver. Match apollo_compilation_utils.
+    local install_root="${CARGO_TOOLS_ROOT}/${binary_name}-${version}-madara-0.14.3-1"
     local versioned_binary="${install_root}/bin/${binary_name}"
 
     if [ -x "$versioned_binary" ]; then
         log_step "install_compiler_binaries" "${binary_name} ${version} already installed, skipping" >&2
     else
         log_step "install_compiler_binaries" "Installing ${binary_name} ${version}..." >&2
-        cargo install --locked --root "$install_root" "$binary_name" --version "$version" >&2
+        local -a source_args=(--git https://github.com/madara-alliance/cairo --tag "madara-0.14.3-1-compiler.$version")
+        if [ "$binary_name" = "starknet-native-compile" ]; then
+            source_args=(--git https://github.com/madara-alliance/cairo_native --tag madara-0.14.3-2)
+        fi
+        cargo install --locked --root "$install_root" "$binary_name" --version "$version" "${source_args[@]}" >&2
         log_step "install_compiler_binaries" "Installed ${binary_name} ${version}" >&2
     fi
 

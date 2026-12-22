@@ -9,7 +9,7 @@ use crate::context::ChainInfo;
 use crate::execution::entry_point::CallEntryPoint;
 use crate::retdata;
 use crate::test_utils::initial_test_state::test_state;
-use crate::test_utils::{trivial_external_entry_point_new, BALANCE};
+use crate::test_utils::{BALANCE, trivial_external_entry_point_new};
 
 #[cfg_attr(feature = "cairo_native", test_case(RunnableCairo1::Native; "Native"))]
 #[test_case(RunnableCairo1::Casm; "VM")]
@@ -23,6 +23,20 @@ fn test_sha512(runnable_version: RunnableCairo1) {
         calldata: Calldata(vec![].into()),
         ..trivial_external_entry_point_new(test_contract)
     };
+
+    let mut historical = crate::context::BlockContext::create_for_testing();
+    historical.block_info.starknet_version = starknet_api::block::StarknetVersion::V0_14_2;
+    historical.versioned_constants =
+        crate::blockifier_versioned_constants::VERSIONED_CONSTANTS_V0_14_2.clone();
+    let error = entry_point_call
+        .clone()
+        .execute_directly_given_block_context(&mut state, historical)
+        .unwrap_err();
+    let reason = format!("{error:?}");
+    assert!(
+        reason.contains("InvalidSyscallSelector") || reason.contains("Invalid syscall selector"),
+        "{reason}"
+    );
 
     let mut execution = entry_point_call.execute_directly(&mut state).unwrap().execution;
     assert_eq!(execution.cairo_native, runnable_version.is_cairo_native());

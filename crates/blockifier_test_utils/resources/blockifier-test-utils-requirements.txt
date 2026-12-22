@@ -6,7 +6,7 @@ async-timeout==5.0.1
 attrs==25.3.0
 bitarray==3.5.2
 cachetools==6.1.0
-cairo-lang==0.14.0.1
+cairo-lang @ https://github.com/madara-alliance/cairo-lang/releases/download/madara-0.14.3-1-compiler.0.14.0.1/cairo-lang-0.14.0.1.zip#sha256=d53473245f8d0d7d62d77ad5c1715959f61ce128bb369e8e7662040aabed98df
 certifi==2025.7.14
 charset-normalizer==3.4.2
 ckzg==2.1.1

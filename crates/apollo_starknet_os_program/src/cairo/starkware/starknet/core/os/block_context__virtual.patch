@@ -1,0 +1,5 @@
+--- block_context.cairo
++++ block_context.cairo
+@@ -30,2 +29,0 @@
+-    // Private execution permission. A disabled read fails the proof; it cannot select a revert.
+-    use_committed_data: felt,

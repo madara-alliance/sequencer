@@ -1,0 +1,11 @@
+--- execute_entry_point.cairo
++++ execute_entry_point.cairo
+@@ -293 +292,0 @@
+-        assert outputs.committed_data_cache = orig_outputs.committed_data_cache;
+@@ -317,5 +316 @@
+-        tempvar outputs = new OsCarriedOutputs(
+-            messages_to_l1=orig_outputs.messages_to_l1,
+-            messages_to_l2=orig_outputs.messages_to_l2,
+-            committed_data_cache=outputs.committed_data_cache,
+-        );
++        let outputs = orig_outputs;

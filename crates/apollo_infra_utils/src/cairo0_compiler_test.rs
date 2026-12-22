@@ -11,20 +11,25 @@ use crate::cairo0_compiler_test_utils::remove_unused_cairo0_imports;
 
 fn get_cairo_lang_version_from_requirements(path_to_requirements: &PathBuf) -> String {
     let requirements_contents = std::fs::read_to_string(path_to_requirements).unwrap();
-    requirements_contents
+    let dependency = requirements_contents
         .lines()
         .find(|line| line.starts_with("cairo-lang"))
         .unwrap_or_else(|| panic!("Could not find cairo-lang in {path_to_requirements:?}."))
-        .trim()
-        .split("==")
-        .nth(1)
-        .unwrap_or_else(|| {
-            panic!(
-                "Malformed cairo-lang dependency (expected 'cairo-lang==X') in \
-                 {path_to_requirements:?}."
-            )
-        })
-        .to_string()
+        .trim();
+    let url = dependency
+        .strip_prefix(
+            "cairo-lang @ https://github.com/madara-alliance/cairo-lang/releases/download/",
+        )
+        .expect("Expected an Alliance Cairo release");
+    let (archive, checksum) =
+        url.split_once("#sha256=").expect("Expected a hash-pinned Cairo archive");
+    assert!(checksum.len() == 64 && checksum.bytes().all(|b| b.is_ascii_hexdigit()));
+    archive
+        .rsplit_once("/cairo_lang-")
+        .and_then(|(_, source)| source.strip_suffix(".tar.gz"))
+        .or_else(|| archive.rsplit_once("/cairo-lang-")?.1.strip_suffix(".zip"))
+        .expect("Expected a Cairo source archive")
+        .to_owned()
 }
 
 #[test]

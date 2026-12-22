@@ -2680,12 +2680,14 @@ dependencies = [
  "apollo_infra_utils",
  "blockifier",
  "cairo-vm",
+ "diffy",
  "expect-test",
  "rstest",
  "serde",
  "serde_json",
  "starknet-types-core",
  "starknet_api",
+ "starknet_os_config",
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
@@ -4264,7 +4266,7 @@ checksum = "ade8366b8bd5ba243f0a58f036cc0ca8a2f069cff1a2351ef1cac6b083e16fc0"
 [[package]]
 name = "cairo-air"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/stwo-cairo?rev=9b6be271#9b6be2710e4d7124bc93fe80a5af36556d42ed29"
+source = "git+https://github.com/madara-alliance/stwo-cairo?tag=madara-0.14.3-1#8ea5aa84175bd958147bd157038fbe353a56b1b9"
 dependencies = [
  "bincode 1.3.3",
  "bzip2",
@@ -4290,9 +4292,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-casm"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "183d72ae89dff2581523134f127734996b2cae3aefc44df22cae62ab472abdaf"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-utils",
  "indoc 2.0.7",
@@ -4305,9 +4306,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-compiler"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b68b7c69156f0b68ebb5421ec063ad4afb86e38590a04360992fd7b795a1558"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "anyhow",
  "cairo-lang-defs",
@@ -4332,9 +4332,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-debug"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "483cb988d3346be274dfa4d8055f8f2730b1f49efd08dc6f13195124534ec5bf"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-utils",
  "id-arena",
@@ -4343,9 +4342,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-defs"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5f99066c060b1c24dc561d91089d72eee1347641a4e1e491eeb5b531bcb00ac"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "cairo-lang-diagnostics",
@@ -4364,9 +4362,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-diagnostics"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a023b2968c8c790409dc32d91fb91e25be0b0a8ea46ae95765b2a255524d82b2"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "cairo-lang-filesystem",
@@ -4378,9 +4375,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-eq-solver"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "009d120c9080d7b07d9d88ecf268f8205be24fd82455982fb30afcee26966061"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-utils",
  "good_lp",
@@ -4388,9 +4384,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-executable"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a91387f9b74b540523ee7615abf797835129e4c402030aac25e8cb3c29da903a"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "anyhow",
  "cairo-lang-casm",
@@ -4413,9 +4408,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-executable-plugin"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f249246497b1f5cd5803fca061eafdcbc56c3b0b41ac2aca40846118347150c5"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-defs",
  "cairo-lang-filesystem",
@@ -4428,9 +4422,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-execute-utils"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "444e4ade8eeebcfe5d0cec6cbf43fe04e5065f9ad32516552bd73e7e28abcef5"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "anyhow",
  "cairo-lang-casm",
@@ -4444,9 +4437,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-filesystem"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "992565f89687b51b7d2c68a6ba9f141f50f1513cea0633b625699d7054522fc9"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "cairo-lang-proc-macros",
@@ -4462,9 +4454,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-formatter"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24b10b2842e10206ff4a777600414dda10607335bb327151f78f7b4c2f890b3b"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "anyhow",
  "cairo-lang-diagnostics",
@@ -4482,9 +4473,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-lowering"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f967c60c5e8cec3b2da58c9e8e92ac3cc8218b036bc87846a20d25dda070a654"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "assert_matches",
  "cairo-lang-debug",
@@ -4512,9 +4502,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-parser"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b5457a724381a0f393843acb7554dc4c620bfbbcf5dd984b43c59b668ed3677"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-diagnostics",
  "cairo-lang-filesystem",
@@ -4532,9 +4521,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-plugins"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1654b7170385dd9beedb55dbdc477c978555f3f150736bacda3a9c82cc6c716"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-defs",
  "cairo-lang-diagnostics",
@@ -4551,14 +4539,12 @@ dependencies = [
 [[package]]
 name = "cairo-lang-primitive-token"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "123ac0ecadf31bacae77436d72b88fa9caef2b8e92c89ce63a125ae911a12fae"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-primitive.1.0.0#f3c98f7e500fdd320d531187fd02842a0114b99e"
 
 [[package]]
 name = "cairo-lang-proc-macros"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d79f89d4f557faa2d626e63c1c95e0b1e3148a32dc8b73a155f1e981b8f4bdb"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "proc-macro2",
@@ -4569,9 +4555,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-project"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b5c89af4169ab03d2d314d81864cd17a0362608868e709a6a9e39fe9fcdf8c2"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-filesystem",
  "cairo-lang-utils",
@@ -4582,9 +4567,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-runnable-utils"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "814f5c50c7f8d788c444752021e2c04a4804d5f7f80bdbdc438bc12067c38d8a"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-casm",
  "cairo-lang-sierra",
@@ -4599,9 +4583,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-runner"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61efd8ddb42b79eb19ed72992e431c3a9f5ca86347abd0d16efcfb9cebe00ac0"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "ark-ff 0.6.0",
  "ark-secp256k1 0.6.0",
@@ -4631,9 +4614,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-semantic"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "695f0bc4c2dc8037bba54e097d75a65e0b451baf734dae21eae91d7e45cd59e5"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "cairo-lang-defs",
@@ -4661,9 +4643,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-sierra"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2293b7ab2d3c9e1f971033bfa615be1a505a1d6970d4f5143b52c3da00ccaaaf"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "anyhow",
  "cairo-lang-utils",
@@ -4687,9 +4668,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-sierra-ap-change"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d59f27df9fe31d67defd884b4367a03faf7ab42bbaba1ea6243c84dbfae86dfb"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-eq-solver",
  "cairo-lang-sierra",
@@ -4703,9 +4683,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-sierra-gas"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fdf787006381f9f71a93be3cd3e35c8dbc39671e29bfb2f9bdc69106eef3024"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-eq-solver",
  "cairo-lang-sierra",
@@ -4719,9 +4698,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-sierra-generator"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b02ea4db29e248f393389ed8318db52629a93e6ef5e9d6ce284d5ca9fd7fd66c"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "cairo-lang-defs",
@@ -4744,9 +4722,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-sierra-to-casm"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "294009e7368e2974ca8b6c0cef6144d92745753348cc6b3f3db886ae84be23d2"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "assert_matches",
  "cairo-lang-casm",
@@ -4765,9 +4742,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-sierra-type-size"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8fb38d1f89270a7b78ec2263980572375c1582061d22586f9199fa385dcd383"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-sierra",
  "cairo-lang-utils",
@@ -4775,9 +4751,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-starknet"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdfb58e771f5beba2db38e75364234b625ac7b6410f4f3fcd5810ea89b9c838d"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "anyhow",
  "cairo-lang-compiler",
@@ -4808,9 +4783,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-starknet-classes"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f27b641ec3082f2d2dba0ca6828b1946e8bfbf21260175e4a72de1e10c5248c4"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-casm",
  "cairo-lang-sierra",
@@ -4832,9 +4806,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-syntax"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27da0777ac026094e8f67d32061a77a12cb91035dcf3c6fd92b6b989d6fef3f8"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-debug",
  "cairo-lang-filesystem",
@@ -4851,9 +4824,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-syntax-codegen"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e26f34eb95496f27df57a7630fc533eabd8f631f9912a2579421b3095fcc5157"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "genco",
  "xshell",
@@ -4861,9 +4833,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-test-utils"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfcd1f9e894db6bc4197a23599a6013930d3b1b98d7dae249d968650882a56c6"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "cairo-lang-formatter",
  "cairo-lang-proc-macros",
@@ -4875,9 +4846,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-lang-utils"
-version = "2.19.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa5f9eff3268b851283232236ffb9af87ecd12320418daf91e2da45c7d039c5"
+version = "2.19.6"
+source = "git+https://github.com/madara-alliance/cairo?tag=madara-0.14.3-1-compiler.2.19.6#ab151c2c089833862973061d3c5dfef7657ab40b"
 dependencies = [
  "hashbrown 0.17.1",
  "indexmap 2.14.0",
@@ -4897,9 +4867,8 @@ dependencies = [
 
 [[package]]
 name = "cairo-native"
-version = "0.9.0-rc.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eaaf48d22c1c9a0bb5aedf0a66f5b1a37f41dc3df5ce18480ce2abbed9a88657"
+version = "0.9.0-rc.9"
+source = "git+https://github.com/madara-alliance/cairo_native?tag=madara-0.14.3-2#4f6b4a5807d11e3892706e7a0fb9990c7187f411"
 dependencies = [
  "aquamarine",
  "ark-ec 0.5.0",
@@ -4917,6 +4886,7 @@ dependencies = [
  "cairo-lang-starknet",
  "cairo-lang-starknet-classes",
  "cairo-lang-utils",
+ "cairo-starknet-syscalls",
  "educe 0.5.11",
  "itertools 0.14.0",
  "keccak 0.1.5",
@@ -4930,7 +4900,6 @@ dependencies = [
  "num-bigint",
  "num-integer",
  "num-traits",
- "rand 0.9.2",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4945,7 +4914,7 @@ dependencies = [
 [[package]]
 name = "cairo-program-runner-lib"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/proving-utils?tag=v0.14.3-rust-bump#3035dd00421daa541894297bd754db6e2787807b"
+source = "git+https://github.com/madara-alliance/proving-utils?tag=madara-0.14.3-1#7dda11857bfb5e14478b573ea833aeecabb98c3f"
 dependencies = [
  "anyhow",
  "cairo-lang-casm",
@@ -4969,10 +4938,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cairo-starknet-syscalls"
+version = "0.9.0-rc.9"
+source = "git+https://github.com/madara-alliance/cairo_native?tag=madara-0.14.3-2#4f6b4a5807d11e3892706e7a0fb9990c7187f411"
+dependencies = [
+ "serde",
+ "starknet-types-core",
+]
+
+[[package]]
 name = "cairo-vm"
 version = "3.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38fb2559063ab5f35c1596b6b79a8a18809306a419a3cbd141c2149639386da9"
+source = "git+https://github.com/madara-alliance/cairo-vm?tag=madara-0.14.3-1#1e623a4109e1408c675c5ee9ad82c5b382d067dd"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -4996,7 +4973,7 @@ dependencies = [
  "starknet-types-core",
  "thiserror 2.0.17",
  "tracing",
- "zip",
+ "zip 9.1.2",
 ]
 
 [[package]]
@@ -5186,7 +5163,7 @@ dependencies = [
 [[package]]
 name = "circuit-cairo-verifier"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "cairo-air",
  "circuit-common",
@@ -5204,7 +5181,7 @@ dependencies = [
 [[package]]
 name = "circuit-common"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "circuits",
  "circuits-stark-verifier",
@@ -5218,7 +5195,7 @@ dependencies = [
 [[package]]
 name = "circuit-prover"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "circuit-common",
  "circuit-verifier",
@@ -5239,7 +5216,7 @@ dependencies = [
 [[package]]
 name = "circuit-serialize"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "circuits",
  "circuits-stark-verifier",
@@ -5249,7 +5226,7 @@ dependencies = [
 [[package]]
 name = "circuit-verifier"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "circuit-common",
  "circuits",
@@ -5264,10 +5241,10 @@ dependencies = [
 [[package]]
 name = "circuits"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "blake2",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.0",
  "indexmap 2.14.0",
  "itertools 0.12.1",
  "num-traits",
@@ -5278,10 +5255,10 @@ dependencies = [
 [[package]]
 name = "circuits-stark-verifier"
 version = "0.1.0"
-source = "git+https://github.com/starkware-libs/stwo-circuits?rev=5ef951a1#5ef951a12727e3489a2ee991c580a5b925c59c69"
+source = "git+https://github.com/madara-alliance/stwo-circuits?tag=madara-0.14.3-1#e8e638ac24caeaa3ce80dcbbbe7ce277b434bc03"
 dependencies = [
  "circuits",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.0",
  "indexmap 2.14.0",
  "itertools 0.12.1",
  "num-traits",
@@ -5950,7 +5927,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d162beedaa69905488a8da94f5ac3edb4dd4788b732fadb7bd120b2625c1976"
 dependencies = [
  "data-encoding",
- "syn 2.0.110",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -6385,7 +6362,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6577,6 +6554,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bfe33edd8e85a12a67454e37f8c75e730830d83e313556ab9ebf9ee7fbeb3bfb"
 dependencies = [
  "crc32fast",
+ "libz-rs-sys",
  "miniz_oxide",
 ]
 
@@ -6859,11 +6837,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0de51e6874e94e7bf76d726fc5d13ba782deca734ff60d5bb2fb2607c7406555"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
  "wasip2",
  "wasip3",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -7088,6 +7068,8 @@ version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5419bdc4f6a9207fbeba6d11b604d481addf78ecd10c11ad51e76c2f6482748d"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash 0.2.0",
  "serde",
 ]
@@ -7898,7 +7880,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi",
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -8325,9 +8307,9 @@ checksum = "0864a00c8d019e36216b69c2c4ce50b83b7bd966add3cf5ba554ec44f8bebcf5"
 
 [[package]]
 name = "libc"
-version = "0.2.177"
+version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2874a2af47a2325c2001a6e6fad9b16a53b802102b528163885171cf92b15976"
+checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
 name = "libloading"
@@ -8787,6 +8769,15 @@ dependencies = [
  "tracing",
  "yamux 0.12.1",
  "yamux 0.13.8",
+]
+
+[[package]]
+name = "libz-rs-sys"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c10501e7805cee23da17c7790e59df2870c0d4043ec6d03f67d31e2b53e77415"
+dependencies = [
+ "zlib-rs",
 ]
 
 [[package]]
@@ -9459,6 +9450,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nix"
+version = "0.31.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
+dependencies = [
+ "bitflags 2.10.0",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
 name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9513,7 +9516,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -10468,7 +10471,7 @@ dependencies = [
 [[package]]
 name = "privacy-circuit-verify"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/proving-utils?tag=v0.14.3-rust-bump#3035dd00421daa541894297bd754db6e2787807b"
+source = "git+https://github.com/madara-alliance/proving-utils?tag=madara-0.14.3-1#7dda11857bfb5e14478b573ea833aeecabb98c3f"
 dependencies = [
  "anyhow",
  "cairo-air",
@@ -10498,7 +10501,7 @@ dependencies = [
 [[package]]
 name = "privacy-prove"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/proving-utils?tag=v0.14.3-rust-bump#3035dd00421daa541894297bd754db6e2787807b"
+source = "git+https://github.com/madara-alliance/proving-utils?tag=madara-0.14.3-1#7dda11857bfb5e14478b573ea833aeecabb98c3f"
 dependencies = [
  "anyhow",
  "cairo-air",
@@ -10685,7 +10688,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d85d4641fe3b8c6e853dfd09fe35379bc6b6e66bd692ac29ed4f7087de69ed5"
 dependencies = [
  "ureq",
- "zip",
+ "zip 0.6.6",
 ]
 
 [[package]]
@@ -11636,7 +11639,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -12040,15 +12043,15 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.145"
+version = "1.0.149"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "402a6f66d8c709116cf22f558eab210f5a50187f702eb4d7e5ef38d9a7f1c79c"
+checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
 dependencies = [
  "itoa",
  "memchr",
- "ryu",
  "serde",
  "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -12864,6 +12867,7 @@ dependencies = [
  "cairo-lang-runner",
  "cairo-lang-starknet-classes",
  "cairo-lang-utils",
+ "dashmap",
  "derive_more",
  "expect-test",
  "flate2",
@@ -12885,6 +12889,7 @@ dependencies = [
  "starknet-core",
  "starknet-crypto 0.8.1",
  "starknet-types-core",
+ "starknet_os_config",
  "strum",
  "thiserror 1.0.69",
  "time",
@@ -13041,10 +13046,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "starknet_os_config"
+version = "0.19.0-rc.2"
+dependencies = [
+ "serde",
+ "serde_json",
+ "starknet-types-core",
+]
+
+[[package]]
 name = "starknet_os_flow_tests"
 version = "0.19.0-rc.2"
 dependencies = [
  "apollo_integration_tests",
+ "apollo_starknet_os_program",
  "assert_matches",
  "blockifier",
  "blockifier_test_utils",
@@ -13243,7 +13258,7 @@ dependencies = [
 [[package]]
 name = "stwo"
 version = "2.2.0"
-source = "git+https://github.com/starkware-libs/stwo?rev=489a0f3e#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
+source = "git+https://github.com/madara-alliance/stwo?tag=madara-0.14.3-1#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
 dependencies = [
  "blake2",
  "blake3",
@@ -13252,7 +13267,7 @@ dependencies = [
  "dashmap",
  "educe 0.5.11",
  "fnv",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.0",
  "hex",
  "indexmap 2.14.0",
  "itertools 0.12.1",
@@ -13271,7 +13286,7 @@ dependencies = [
 [[package]]
 name = "stwo-air-utils"
 version = "2.2.0"
-source = "git+https://github.com/starkware-libs/stwo?rev=489a0f3e#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
+source = "git+https://github.com/madara-alliance/stwo?tag=madara-0.14.3-1#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
 dependencies = [
  "bytemuck",
  "itertools 0.12.1",
@@ -13283,7 +13298,7 @@ dependencies = [
 [[package]]
 name = "stwo-air-utils-derive"
 version = "2.2.0"
-source = "git+https://github.com/starkware-libs/stwo?rev=489a0f3e#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
+source = "git+https://github.com/madara-alliance/stwo?tag=madara-0.14.3-1#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
 dependencies = [
  "itertools 0.13.0",
  "proc-macro2",
@@ -13294,7 +13309,7 @@ dependencies = [
 [[package]]
 name = "stwo-cairo-adapter"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/stwo-cairo?rev=9b6be271#9b6be2710e4d7124bc93fe80a5af36556d42ed29"
+source = "git+https://github.com/madara-alliance/stwo-cairo?tag=madara-0.14.3-1#8ea5aa84175bd958147bd157038fbe353a56b1b9"
 dependencies = [
  "anyhow",
  "bincode 2.0.1",
@@ -13319,7 +13334,7 @@ dependencies = [
 [[package]]
 name = "stwo-cairo-common"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/stwo-cairo?rev=9b6be271#9b6be2710e4d7124bc93fe80a5af36556d42ed29"
+source = "git+https://github.com/madara-alliance/stwo-cairo?tag=madara-0.14.3-1#8ea5aa84175bd958147bd157038fbe353a56b1b9"
 dependencies = [
  "bytemuck",
  "itertools 0.12.1",
@@ -13338,7 +13353,7 @@ dependencies = [
 [[package]]
 name = "stwo-cairo-prover"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/stwo-cairo?rev=9b6be271#9b6be2710e4d7124bc93fe80a5af36556d42ed29"
+source = "git+https://github.com/madara-alliance/stwo-cairo?tag=madara-0.14.3-1#8ea5aa84175bd958147bd157038fbe353a56b1b9"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -13371,7 +13386,7 @@ dependencies = [
 [[package]]
 name = "stwo-cairo-serialize"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/stwo-cairo?rev=9b6be271#9b6be2710e4d7124bc93fe80a5af36556d42ed29"
+source = "git+https://github.com/madara-alliance/stwo-cairo?tag=madara-0.14.3-1#8ea5aa84175bd958147bd157038fbe353a56b1b9"
 dependencies = [
  "starknet-ff",
  "stwo",
@@ -13381,7 +13396,7 @@ dependencies = [
 [[package]]
 name = "stwo-cairo-serialize-derive"
 version = "1.2.2"
-source = "git+https://github.com/starkware-libs/stwo-cairo?rev=9b6be271#9b6be2710e4d7124bc93fe80a5af36556d42ed29"
+source = "git+https://github.com/madara-alliance/stwo-cairo?tag=madara-0.14.3-1#8ea5aa84175bd958147bd157038fbe353a56b1b9"
 dependencies = [
  "quote",
  "syn 2.0.110",
@@ -13390,9 +13405,9 @@ dependencies = [
 [[package]]
 name = "stwo-constraint-framework"
 version = "2.2.0"
-source = "git+https://github.com/starkware-libs/stwo?rev=489a0f3e#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
+source = "git+https://github.com/madara-alliance/stwo?tag=madara-0.14.3-1#489a0f3ee44a59e03944ad9aa4f3e5a91a3d3f08"
 dependencies = [
- "hashbrown 0.17.1",
+ "hashbrown 0.16.0",
  "itertools 0.12.1",
  "num-traits",
  "rand 0.8.5",
@@ -13556,7 +13571,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -13565,7 +13580,7 @@ version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2111ef44dae28680ae9752bb89409e7310ca33a8c621ebe7b106cf5c928b3ac0"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -14214,6 +14229,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a"
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typeid"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14784,7 +14805,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -15594,6 +15615,34 @@ dependencies = [
  "crossbeam-utils",
  "flate2",
 ]
+
+[[package]]
+name = "zip"
+version = "9.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec2e3161de27091f18a831d9494e9c53378a34833af5c1dda35ad85849da18d6"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.2",
+ "indexmap 2.14.0",
+ "memchr",
+ "nix 0.31.3",
+ "typed-path",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zlib-rs"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40990edd51aae2c2b6907af74ffb635029d5788228222c4bb811e9351c0caad3"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zstd"

@@ -9,35 +9,35 @@ use cairo_vm::vm::errors::vm_errors::VirtualMachineError;
 use cairo_vm::vm::vm_core::VirtualMachine;
 use num_traits::ToPrimitive;
 use serde::Serialize;
+use starknet_api::StarknetApiError;
 use starknet_api::block::{BlockHash, BlockNumber};
 use starknet_api::core::{ClassHash, ContractAddress, EntryPointSelector};
 use starknet_api::execution_resources::GasAmount;
 use starknet_api::state::StorageKey;
 use starknet_api::transaction::fields::{Calldata, ContractAddressSalt, TransactionSignature};
 use starknet_api::transaction::{EventContent, EventData, EventKey, L2ToL1Payload};
-use starknet_api::StarknetApiError;
 use starknet_types_core::felt::{Felt, FromStrError};
 
 use crate::abi::sierra_types::SierraTypeError;
 use crate::blockifier_versioned_constants::{EventLimits, GasCostsError, VersionedConstants};
 use crate::execution::call_info::MessageToL1;
 use crate::execution::common_hints::ExecutionMode;
-use crate::execution::deprecated_syscalls::deprecated_syscall_executor::DeprecatedSyscallExecutorBaseError;
 use crate::execution::deprecated_syscalls::DeprecatedSyscallSelector;
+use crate::execution::deprecated_syscalls::deprecated_syscall_executor::DeprecatedSyscallExecutorBaseError;
 use crate::execution::execution_utils::{
+    ReadOnlySegment,
     felt_from_ptr,
     write_felt,
     write_maybe_relocatable,
-    ReadOnlySegment,
 };
 use crate::execution::syscalls::hint_processor::{
+    EmitEventError,
+    OUT_OF_GAS_ERROR_FELT,
     felt_to_bool,
     read_call_params,
     read_calldata,
     read_felt_array,
     write_segment,
-    EmitEventError,
-    OUT_OF_GAS_ERROR_FELT,
 };
 use crate::execution::syscalls::syscall_executor::SyscallExecutor;
 use crate::utils::u64_from_usize;
@@ -748,8 +748,19 @@ pub fn execute_next_syscall<T: SyscallExecutor>(
         ))))?;
     };
 
-    let selector = SyscallSelector::try_from(syscall_executor.read_next_syscall_selector(vm)?)
-        .map_err(SyscallExecutorBaseError::from)?;
+    let raw_selector = syscall_executor.read_next_syscall_selector(vm)?;
+    let selector =
+        SyscallSelector::try_from(raw_selector).map_err(SyscallExecutorBaseError::from)?;
+    // Older schedules apply a gas floor even to placeholder entries, so check the
+    // block version before counting or charging the newly introduced selector.
+    if selector == SyscallSelector::Sha512ProcessBlock
+        && syscall_executor.starknet_version() < starknet_api::block::StarknetVersion::V0_14_3
+    {
+        return Err(SyscallExecutorBaseError::from(
+            DeprecatedSyscallExecutorBaseError::InvalidDeprecatedSyscallSelector(raw_selector),
+        )
+        .into());
+    }
 
     // Keccak resource usage depends on the input length, so we increment the syscall count
     // in the syscall execution callback.

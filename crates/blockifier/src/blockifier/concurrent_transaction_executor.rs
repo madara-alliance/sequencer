@@ -5,10 +5,10 @@ use starknet_api::block::BlockHashAndNumber;
 
 use crate::blockifier::block::pre_process_block;
 use crate::blockifier::transaction_executor::{
-    finalize_block,
     BlockExecutionSummary,
     TransactionExecutionOutput,
     TransactionExecutorResult,
+    finalize_block,
 };
 use crate::bouncer::Bouncer;
 use crate::concurrency::worker_logic::WorkerExecutor;
@@ -47,13 +47,16 @@ impl<S: StateReader + Send + 'static> ConcurrentTransactionExecutor<S> {
             block_context.block_info().block_number,
             &block_context.versioned_constants.os_constants,
         )?;
+        let preprocessed_state_changes_keys = block_state.to_state_diff()?.state_maps.keys();
 
         let bouncer_config = block_context.bouncer_config.clone();
+        let mut bouncer = Bouncer::new(bouncer_config);
+        bouncer.seed_output_builtin(preprocessed_state_changes_keys);
         let worker_executor = Arc::new(WorkerExecutor::initialize(
             block_state,
             vec![],
             block_context.into(),
-            Mutex::new(Bouncer::new(bouncer_config)).into(),
+            Mutex::new(bouncer).into(),
             block_deadline,
         ));
         worker_pool.run(worker_executor.clone());

@@ -177,6 +177,9 @@
     "DeprecatedSyscallHint": "StorageWrite"
   },
   {
+    "OsHint": "LoadUseCommittedData"
+  },
+  {
     "OsHint": "LoadClass"
   },
   {

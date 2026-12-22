@@ -14,16 +14,16 @@ use cairo_vm::vm::errors::memory_errors::MemoryError;
 use cairo_vm::vm::errors::vm_errors::VirtualMachineError;
 use cairo_vm::vm::runners::cairo_runner::{ResourceTracker, RunResources};
 use cairo_vm::vm::vm_core::VirtualMachine;
+use starknet_api::StarknetApiError;
 use starknet_api::block::BlockHash;
 use starknet_api::contract_class::EntryPointType;
 use starknet_api::core::{ClassHash, ContractAddress, EntryPointSelector};
 use starknet_api::execution_resources::GasAmount;
 use starknet_api::transaction::fields::{
-    valid_resource_bounds_as_felts,
     Calldata,
     ResourceAsFelts,
+    valid_resource_bounds_as_felts,
 };
-use starknet_api::StarknetApiError;
 use starknet_types_core::felt::{Felt, FromStrError};
 use thiserror::Error;
 
@@ -41,17 +41,16 @@ use crate::execution::errors::{
     ConstructorEntryPointExecutionError,
 };
 use crate::execution::execution_utils::{
+    ReadOnlySegment,
+    ReadOnlySegments,
     felt_from_ptr,
     felt_range_from_ptr,
     write_maybe_relocatable,
-    ReadOnlySegment,
-    ReadOnlySegments,
 };
 use crate::execution::syscalls::secp::SecpHintProcessor;
 use crate::execution::syscalls::syscall_base::{SyscallHandlerBase, SyscallResult};
 use crate::execution::syscalls::syscall_executor::SyscallExecutor;
 use crate::execution::syscalls::vm_syscall_utils::{
-    execute_next_syscall,
     CallContractRequest,
     CallContractResponse,
     DeployRequest,
@@ -82,6 +81,7 @@ use crate::execution::syscalls::vm_syscall_utils::{
     SyscallExecutorBaseError,
     SyscallSelector,
     TryExtractRevert,
+    execute_next_syscall,
 };
 use crate::state::errors::StateError;
 use crate::state::state_api::State;
@@ -525,7 +525,7 @@ impl SyscallExecutor for SyscallHintProcessor<'_> {
         remaining_gas: &mut u64,
     ) -> Result<CallContractResponse, Self::Error> {
         let storage_address = request.contract_address;
-        let class_hash = syscall_handler.base.state.get_class_hash_at(storage_address)?;
+
         let selector = request.function_selector;
         if syscall_handler.is_validate_mode()
             && syscall_handler.storage_address() != storage_address
@@ -538,6 +538,41 @@ impl SyscallExecutor for SyscallHintProcessor<'_> {
         }
         syscall_handler.base.maybe_block_direct_execute_call(selector)?;
 
+        if *storage_address.0.key() == super::committed_data::COMMITTED_DATA_ADDRESS {
+            let before_read = *remaining_gas;
+            let permission = super::committed_data::read_permission(
+                syscall_handler.base.context.tx_context.block_context.use_committed_data,
+                syscall_handler.base.context.versioned_constants(),
+            );
+            let result = super::committed_data::read_outcome_with_permission(
+                permission,
+                &syscall_handler.base.context.tx_context.block_context.committed_data_witnesses,
+                &syscall_handler.base.context.tx_context.block_context.committed_data_read_set,
+                selector.0,
+                &request.calldata.0,
+                remaining_gas,
+                &mut syscall_handler.base.context.committed_data_failure,
+            );
+            let resources = result.as_ref().map_or_else(
+                |_| super::committed_data::failed_read_resources(selector.0, &request.calldata.0),
+                |(_, resources)| resources.clone(),
+            );
+            syscall_handler.base.account_committed_data_read(
+                &resources,
+                result.is_err() && before_read == *remaining_gas,
+            );
+            if before_read != *remaining_gas {
+                syscall_handler
+                    .base
+                    .context
+                    .update_revert_gas_with_next_remaining_gas(GasAmount(*remaining_gas));
+            }
+            let (values, _) = result?;
+            let segment = create_retdata_segment(vm, syscall_handler, &values)?;
+            return Ok(CallContractResponse { segment });
+        }
+
+        let class_hash = syscall_handler.base.state.get_class_hash_at(storage_address)?;
         let entry_point = CallEntryPoint {
             class_hash: None,
             code_address: Some(storage_address),
@@ -722,6 +757,10 @@ impl SyscallExecutor for SyscallHintProcessor<'_> {
         Ok(StorageWriteResponse {})
     }
 
+    fn starknet_version(&self) -> starknet_api::block::StarknetVersion {
+        self.base.context.tx_context.block_context.block_info().starknet_version
+    }
+
     fn versioned_constants(&self) -> &VersionedConstants {
         self.base.context.versioned_constants()
     }
@@ -861,22 +900,42 @@ pub fn read_felt_array<TErr>(vm: &VirtualMachine, ptr: &mut Relocatable) -> Resu
 where
     TErr: From<StarknetApiError> + From<VirtualMachineError> + From<MemoryError> + From<MathError>,
 {
+    // Read each endpoint once and reuse the value on every path below, instead of reading the
+    // same memory cell again to convert it to a `Relocatable`.
+    let array_data_start = vm.get_maybe(&*ptr);
+    let array_data_end = match array_data_start {
+        Some(_) => vm.get_maybe(&(*ptr + 1_usize)?),
+        None => None,
+    };
+
     // If the start and end pointers are the same, the array is empty.
     // This check is necessary to handle the case where both pointers are zero, and thus are not
     // relocatable values.
-    let array_start = vm.get_maybe(&*ptr);
-    if array_start.is_some() && array_start == vm.get_maybe(&(*ptr + 1_usize)?) {
+    if array_data_start.is_some() && array_data_start == array_data_end {
         *ptr = (*ptr + 2)?;
         return Ok(vec![]);
     }
 
-    let array_data_start_ptr = vm.get_relocatable(*ptr)?;
+    let array_data_start_ptr = relocatable_from_memory_value(*ptr, array_data_start)?;
     *ptr = (*ptr + 1)?;
-    let array_data_end_ptr = vm.get_relocatable(*ptr)?;
+    let array_data_end_ptr = relocatable_from_memory_value(*ptr, array_data_end)?;
     *ptr = (*ptr + 1)?;
     let array_size = (array_data_end_ptr - array_data_start_ptr)?;
 
     Ok(felt_range_from_ptr(vm, array_data_start_ptr, array_size)?)
+}
+
+/// Converts a memory value already read via [`VirtualMachine::get_maybe`] into a [`Relocatable`],
+/// matching the error semantics of [`VirtualMachine::get_relocatable`] without re-reading memory.
+fn relocatable_from_memory_value(
+    address: Relocatable,
+    memory_value: Option<MaybeRelocatable>,
+) -> Result<Relocatable, MemoryError> {
+    match memory_value {
+        Some(MaybeRelocatable::RelocatableValue(relocatable)) => Ok(relocatable),
+        Some(MaybeRelocatable::Int(_)) => Err(MemoryError::ExpectedRelocatable(Box::new(address))),
+        None => Err(MemoryError::UnknownMemoryCell(Box::new(address))),
+    }
 }
 
 pub fn write_segment(

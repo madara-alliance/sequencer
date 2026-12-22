@@ -3,9 +3,9 @@ use pretty_assertions::assert_eq;
 use starknet_crypto::Felt;
 
 use crate::compression_utils::{
+    CompressionError,
     compress_and_encode,
     decode_and_decompress_with_size_limit,
-    CompressionError,
 };
 use crate::test_utils::read_json_file;
 
@@ -13,8 +13,15 @@ use crate::test_utils::read_json_file;
 fn compress_and_encode_hardcoded_value() {
     let value = compress_and_encode(&read_json_file::<_, serde_json::Value>("sierra_program.json"))
         .unwrap();
-    let expected_value: String = read_json_file("sierra_program_base64.json");
-    assert_eq!(value, expected_value);
+    // ZIP enables flate2's zlib-rs backend in the full workspace. The standalone API
+    // also supports miniz_oxide. Both encodings must yield the same Sierra payload.
+    let miniz: String = read_json_file("sierra_program_base64.json");
+    let zlib: String = read_json_file("sierra_program_base64_zlib_rs.json");
+    assert!(value == miniz || value == zlib);
+    let decode = |encoded: &str| {
+        decode_and_decompress_with_size_limit::<Vec<Felt>>(encoded, 100_000).unwrap()
+    };
+    assert_eq!(decode(&miniz), decode(&zlib));
 }
 
 #[test]

@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::fmt::Debug;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use dashmap::mapref::one::{Ref, RefMut};
 use dashmap::DashMap;
+use dashmap::mapref::one::{Ref, RefMut};
 
 use crate::blockifier::transaction_executor::{
     TransactionExecutionOutput,
@@ -14,18 +14,24 @@ use crate::blockifier::transaction_executor::{
     TransactionExecutorResult,
 };
 use crate::bouncer::Bouncer;
-use crate::concurrency::fee_utils::complete_fee_transfer_flow;
+use crate::concurrency::TxIndex;
+use crate::concurrency::fee_utils::{complete_fee_transfer_flow, deferred_sequencer_balance};
 use crate::concurrency::scheduler::{Scheduler, Task, TransactionStatus};
 use crate::concurrency::versioned_state::{
     ThreadSafeVersionedState,
     VersionedState,
     VersionedStateError,
 };
-use crate::concurrency::TxIndex;
 use crate::context::BlockContext;
-use crate::metrics::{CALLS_RUNNING_NATIVE, TOTAL_CALLS};
+use crate::metrics::{
+    CALLS_RUNNING_NATIVE,
+    TOTAL_CALLS,
+    TransactionExecutorMetrics,
+    record_transaction_executor_metrics,
+};
 use crate::state::cached_state::{ContractClassMapping, StateMaps, TransactionalState};
 use crate::state::state_api::{StateReader, UpdatableState};
+use crate::transaction::errors::TransactionExecutionError;
 use crate::transaction::objects::{TransactionExecutionInfo, TransactionExecutionResult};
 use crate::transaction::transaction_execution::Transaction;
 use crate::transaction::transactions::ExecutableTransaction;
@@ -47,10 +53,10 @@ pub struct ExecutionTaskOutput {
 
 #[derive(Default)]
 pub struct ConcurrencyMetrics {
-    abort_counter: AtomicUsize,
-    abort_in_commit_counter: AtomicUsize,
-    execute_counter: AtomicUsize,
-    validate_counter: AtomicUsize,
+    abort_counter: AtomicU64,
+    abort_in_commit_counter: AtomicU64,
+    execute_counter: AtomicU64,
+    validate_counter: AtomicU64,
 }
 
 impl ConcurrencyMetrics {
@@ -66,13 +72,14 @@ impl ConcurrencyMetrics {
     pub fn count_validate(&self) {
         self.validate_counter.fetch_add(1, Ordering::Relaxed);
     }
-    pub fn get_metrics(&self) -> (usize, usize, usize, usize) {
-        (
-            self.abort_counter.load(Ordering::Relaxed),
-            self.abort_in_commit_counter.load(Ordering::Relaxed),
-            self.execute_counter.load(Ordering::Relaxed),
-            self.validate_counter.load(Ordering::Relaxed),
-        )
+    pub fn snapshot(&self) -> TransactionExecutorMetrics {
+        TransactionExecutorMetrics {
+            execution_attempts: self.execute_counter.load(Ordering::Relaxed),
+            validation_attempts: self.validate_counter.load(Ordering::Relaxed),
+            aborts: self.abort_counter.load(Ordering::Relaxed),
+            commit_phase_aborts: self.abort_in_commit_counter.load(Ordering::Relaxed),
+            ..Default::default()
+        }
     }
 }
 
@@ -331,12 +338,14 @@ impl<S: StateReader> WorkerExecutor<S> {
 
         if let Ok(tx_execution_info) = execution_output.result.as_mut() {
             let tx_context = self.block_context.to_tx_context(tx.as_ref());
-            // Add the deleted sequencer balance key to the storage keys.
+            let sequencer_balance =
+                deferred_sequencer_balance(&tx_context, tx_execution_info, &tx_versioned_state);
             let concurrency_mode = true;
             tx_state_changes_keys.update_sequencer_key_in_storage(
                 &tx_context,
                 tx_execution_info,
                 concurrency_mode,
+                sequencer_balance.map(|(low, _)| low),
             );
             let execution_summary =
                 tx_execution_info.summarize(&self.block_context.versioned_constants);
@@ -346,17 +355,30 @@ impl<S: StateReader> WorkerExecutor<S> {
             CALLS_RUNNING_NATIVE.increment(call_summary.n_calls_running_native);
             // Ask the bouncer if there is room for the transaction in the block.
             let bouncer_result = self.bouncer.lock().expect("Bouncer lock failed.").try_update(
+                self.block_context.block_info.block_number,
                 &tx_versioned_state,
                 &tx_state_changes_keys,
                 &execution_summary,
                 &tx_execution_info.summarize_builtins(),
-                &tx_execution_info.receipt.resources,
+                &tx_execution_info.bouncer_resources(),
                 &self.block_context.versioned_constants,
                 tx_execution_info.receipt.gas.l2_gas,
             );
             if let Err(error) = bouncer_result {
                 match error {
                     TransactionExecutorError::BlockFull => return Ok(CommitResult::NoRoomInBlock),
+                    TransactionExecutorError::TransactionExecutionError(
+                        error @ TransactionExecutionError::TransactionTooLargeForProof { .. },
+                    ) => {
+                        tx_versioned_state.delete_writes(
+                            &execution_output.state_diff,
+                            &execution_output.contract_classes,
+                        )?;
+                        execution_output.state_diff = StateMaps::default();
+                        execution_output.contract_classes = HashMap::default();
+                        execution_output.result = Err(error);
+                        return Ok(CommitResult::Success);
+                    }
                     _ => {
                         // TODO(Avi, 01/07/2024): Consider propagating the error.
                         panic!("Bouncer update failed. {error:?}: {error}");
@@ -370,6 +392,7 @@ impl<S: StateReader> WorkerExecutor<S> {
                 &mut execution_output.state_diff,
                 &mut tx_versioned_state,
                 tx.as_ref(),
+                sequencer_balance,
             );
 
             execution_status =
@@ -419,14 +442,22 @@ impl<S: StateReader> WorkerExecutor<S> {
 
 impl<U: UpdatableState> WorkerExecutor<U> {
     pub fn commit_chunk_and_recover_block_state(&self, n_committed_txs: usize) -> U {
-        let (abort_counter, abort_in_commit_counter, execute_counter, validate_counter) =
-            self.metrics.get_metrics();
         let n_txs = self.get_n_txs();
+        let metrics = TransactionExecutorMetrics {
+            transactions: u64::try_from(n_txs).expect("transaction count should fit in u64"),
+            committed_transactions: u64::try_from(n_committed_txs)
+                .expect("committed transaction count should fit in u64"),
+            ..self.metrics.snapshot()
+        };
+        record_transaction_executor_metrics(metrics);
         log::debug!(
             "Concurrent execution done. Number of transactions: {n_txs}; Committed chunk size: \
-             {n_committed_txs}; Execute counter: {execute_counter}; Validate counter: \
-             {validate_counter}; Abort counter: {abort_counter}; Abort in commit counter: \
-             {abort_in_commit_counter}"
+             {n_committed_txs}; Execute counter: {}; Validate counter: {}; Abort counter: {}; \
+             Abort in commit counter: {}",
+            metrics.execution_attempts,
+            metrics.validation_attempts,
+            metrics.aborts,
+            metrics.commit_phase_aborts,
         );
 
         self.state.into_inner_state().commit_chunk_and_recover_block_state(n_committed_txs)

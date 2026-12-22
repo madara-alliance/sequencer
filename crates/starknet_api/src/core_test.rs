@@ -6,21 +6,21 @@ use starknet_types_core::hash::{Blake2Felt252, Pedersen, StarkHash as CoreStarkH
 
 use crate::block::StarknetVersion;
 use crate::core::{
-    ascii_as_felt,
-    calculate_contract_address,
-    felt_to_u128,
+    CONTRACT_ADDRESS_PREFIX,
     ChainId,
     ContractAddress,
     EthAddress,
+    L2_ADDRESS_UPPER_BOUND,
     Nonce,
     OsChainInfo,
     OsConfigHashVersion,
     PatriciaKey,
-    StarknetApiError,
-    CONTRACT_ADDRESS_PREFIX,
-    L2_ADDRESS_UPPER_BOUND,
     STARKNET_OS_CONFIG_HASH_VERSION_V3,
     STARKNET_OS_CONFIG_HASH_VERSION_V4,
+    StarknetApiError,
+    ascii_as_felt,
+    calculate_contract_address,
+    felt_to_u128,
 };
 use crate::hash::StarkHash;
 use crate::transaction::fields::{Calldata, ContractAddressSalt};
@@ -189,4 +189,42 @@ fn test_os_config_hash_pedersen_and_blake_differ() {
     let pedersen_hash = chain_info.compute_os_config_hash(None, StarknetVersion::V0_14_2).unwrap();
     let blake_hash = chain_info.compute_os_config_hash(None, StarknetVersion::V0_14_3).unwrap();
     assert_ne!(pedersen_hash, blake_hash);
+}
+
+// Fixed vectors generated independently with cairo-lang's compute_hash_on_elements and
+// calculate_blake2s_hash_from_felt252s(encode=True, little_endian=False).
+#[rstest]
+#[case(
+    StarknetVersion::V0_14_2,
+    "0x62df837145d095741b09927057fac944c4b3b141d5d012fbfa7025cae2c8c02",
+    "0x3f6142c22f412a4935d3e21f582c79f42b4909f0fb28bb386fa3170130654d2",
+    "0xf1d255bd1aa4d764ea5e0de716c642eda8bc588ea2fefe2e6e0465b3e68511"
+)]
+#[case(
+    StarknetVersion::V0_14_3,
+    "0x46ad208f43f55b010782f4e92cccb7addc117f6ddd60499e8bff776997e1c30",
+    "0x14e6a0d754c71018856a108c425f4325fc64e04c67114cc671efd7b5be03f70",
+    "0x7a0b9692f33c936150a337202ba689c45a3a7dcdfe896943c60a233a3115df4"
+)]
+fn os_config_hash_with_da_keys(
+    #[case] version: StarknetVersion,
+    #[case] empty: &str,
+    #[case] ordered: &str,
+    #[case] reversed: &str,
+) {
+    let chain = OsChainInfo {
+        chain_id: ChainId::Mainnet,
+        strk_fee_token_address: ContractAddress(patricia_key!(0x123_u32)),
+    };
+    for (keys, expected) in [
+        (None, empty),
+        (Some(vec![]), empty),
+        (Some(vec![Felt::ONE, Felt::TWO]), ordered),
+        (Some(vec![Felt::TWO, Felt::ONE]), reversed),
+    ] {
+        assert_eq!(
+            chain.compute_os_config_hash(keys.as_ref(), version).unwrap(),
+            Felt::from_hex_unchecked(expected)
+        );
+    }
 }

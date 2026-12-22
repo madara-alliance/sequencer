@@ -19,10 +19,12 @@ cairo-vm.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 starknet-types-core.workspace = true
+starknet_os_config.workspace = true
 thiserror.workspace = true
 
 [build-dependencies]
 apollo_infra_utils.workspace = true
+diffy.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

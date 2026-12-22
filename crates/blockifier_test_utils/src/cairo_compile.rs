@@ -1,11 +1,11 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
+use apollo_infra_utils::cairo_compiler_version::CAIRO1_COMPILER_VERSION;
 use apollo_infra_utils::cairo0_compiler::Cairo0Script;
 use apollo_infra_utils::cairo0_compiler_test_utils::verify_cairo0_compiler_deps;
-use apollo_infra_utils::cairo_compiler_version::CAIRO1_COMPILER_VERSION;
 use apollo_infra_utils::path::{project_path, resolve_project_relative_path};
 use tempfile::NamedTempFile;
 use tracing::info;
@@ -21,7 +21,11 @@ pub fn cairo1_compiler_tag() -> String {
 
 /// Path to local compiler package directory, of the specified version.
 fn cairo1_package_dir(version: &String) -> PathBuf {
-    project_path().unwrap().join(format!("target/bin/cairo_package__{version}"))
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    project_path()
+        .unwrap()
+        .join(format!("target/bin/cairo_package__{version}-madara-0.14.3-1-{arch}-{os}"))
 }
 
 /// Path to starknet-compile binary, of the specified version.
@@ -76,29 +80,52 @@ pub fn generate_allowed_libfuncs_legacy_json() -> String {
     serde_json::json!({"allowed_libfuncs": keys}).to_string()
 }
 
-/// Downloads the cairo package to the local directory.
-/// Creates the directory if it does not exist.
+/// Build the test-contract compilers once for this host from the Alliance release sources.
+/// The release archive includes the corresponding corelib. Keep the nested Cargo target
+/// separate from the outer test build, which may still have a lock on its target directory.
 fn download_cairo_package(version: &String) {
-    let directory = cairo1_package_dir(version);
-    info!("Downloading Cairo package to {directory:?}.");
-    std::fs::create_dir_all(&directory).unwrap();
+    use sha2::{Digest, Sha256};
 
-    // Download the artifact.
-    let filename = "release-x86_64-unknown-linux-musl.tar.gz";
-    let package_url =
-        format!("https://github.com/starkware-libs/cairo/releases/download/v{version}/{filename}");
-    let curl_result = run_and_verify_output(Command::new("curl").args(["-L", &package_url]));
-    let mut tar_command = Command::new("tar")
-        .args(["-xz", "-C", directory.to_str().unwrap()])
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let tar_command_stdin = tar_command.stdin.as_mut().unwrap();
-    tar_command_stdin.write_all(&curl_result.stdout).unwrap();
-    let output = tar_command.wait_with_output().unwrap();
-    if !output.status.success() {
-        let stderr_output = String::from_utf8(output.stderr).unwrap();
-        panic!("{stderr_output}");
+    let expected = match version.as_str() {
+        "2.19.6" => "99caeb043783e69b9f03e4a6f506e02b35f9ded92d03a8017b4bdb55d5db6d69",
+        "2.7.0" => "9010f34f5b66fbc9510cb87f3c82be729f59f2b4caf5f1a61f01f9e2bfdbfa29",
+        "2.1.0" => "23f5001923c516952e7345eb55c029d550433eef5e0a25fa584c102bdb2d21d4",
+        _ => panic!("No Alliance compiler source pinned for Cairo {version}"),
+    };
+    let directory = cairo1_package_dir(version);
+    let source = directory.join("cairo");
+    fs::create_dir_all(&source).unwrap();
+    let tag = format!("madara-0.14.3-1-compiler.{version}");
+    let url = format!("https://github.com/madara-alliance/cairo/archive/refs/tags/{tag}.tar.gz");
+    let archive = run_and_verify_output(Command::new("curl").args(["-fsSL", "--retry", "3", &url]));
+    assert_eq!(format!("{:x}", Sha256::digest(&archive.stdout)), expected, "Cairo source mismatch");
+    let mut file = NamedTempFile::new().unwrap();
+    file.write_all(&archive.stdout).unwrap();
+    run_and_verify_output(
+        Command::new("tar")
+            .arg("-xzf")
+            .arg(file.path())
+            .arg("--strip-components=1")
+            .arg("-C")
+            .arg(&source),
+    );
+    let build = tempfile::tempdir_in(&directory).unwrap();
+    let binaries = ["starknet-compile", "starknet-sierra-compile"];
+    let mut cargo = Command::new("cargo");
+    cargo
+        .current_dir(&source)
+        .args(["build", "--locked", "--target-dir"])
+        .arg(build.path())
+        .env("RUSTUP_TOOLCHAIN", "1.94.0")
+        .env("CARGO_PROFILE_DEV_DEBUG", "0")
+        .env("CARGO_INCREMENTAL", "0");
+    for name in binaries {
+        cargo.args(["-p", name]);
+    }
+    run_and_verify_output(&mut cargo);
+    fs::create_dir_all(source.join("bin")).unwrap();
+    for name in binaries {
+        fs::copy(build.path().join("debug").join(name), source.join("bin").join(name)).unwrap();
     }
     // Written last: acts as a commit marker so concurrent callers checking
     // `cairo1_package_exists` never observe a half-extracted package.

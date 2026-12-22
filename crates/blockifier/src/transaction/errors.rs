@@ -1,11 +1,11 @@
 use cairo_vm::types::errors::program_errors::ProgramError;
 use num_bigint::BigUint;
+use starknet_api::StarknetApiError;
 use starknet_api::block::GasPrice;
 use starknet_api::core::{ClassHash, ContractAddress, EntryPointSelector, Nonce};
 use starknet_api::execution_resources::GasAmount;
-use starknet_api::transaction::fields::{AllResourceBounds, Fee, Resource};
 use starknet_api::transaction::TransactionVersion;
-use starknet_api::StarknetApiError;
+use starknet_api::transaction::fields::{AllResourceBounds, Fee, Resource};
 use starknet_types_core::felt::FromStrError;
 use thiserror::Error;
 
@@ -15,7 +15,7 @@ use crate::execution::errors::{
     AnnotatedEntryPointExecutionError,
     ConstructorEntryPointExecutionError,
 };
-use crate::execution::stack_trace::{gen_tx_execution_error_trace, Cairo1RevertSummary};
+use crate::execution::stack_trace::{Cairo1RevertSummary, gen_tx_execution_error_trace};
 use crate::fee::fee_checks::FeeCheckError;
 use crate::state::errors::StateError;
 
@@ -74,6 +74,14 @@ pub enum TransactionFeeError {
 
 #[derive(Debug, Error)]
 pub enum TransactionExecutionError {
+    /// Permanent budget failure, distinct from retryable witness availability.
+    #[error(
+        "Insufficient gas for committed-data verification: required {required}, remaining \
+         {remaining}"
+    )]
+    CommittedDataInsufficientGas { required: u64, remaining: u64 },
+    #[error("Committed-data availability failure: {0}")]
+    CommittedDataAvailability(crate::execution::syscalls::committed_data::CommittedDataError),
     #[error(
         "Declare transaction version {} must have a contract class of Cairo \
          version {cairo_version:?}.", **declare_version
@@ -118,6 +126,11 @@ pub enum TransactionExecutionError {
          transaction size: {}.", *max_capacity, *tx_size
     )]
     TransactionTooLarge { max_capacity: Box<BouncerWeights>, tx_size: Box<BouncerWeights> },
+    #[error(
+        "Transaction is too large for proof. Maximum predicted full SNOS output: \
+         {max_output_cells} cells, transaction prediction: {predicted_output_cells} cells."
+    )]
+    TransactionTooLargeForProof { max_output_cells: usize, predicted_output_cells: usize },
     #[error("{}", gen_tx_execution_error_trace(self))]
     ValidateTransactionError {
         error: Box<AnnotatedEntryPointExecutionError>,
@@ -159,4 +172,20 @@ pub enum NumericConversionError {
     U32ToUsizeError(u32),
     #[error("Conversion of {0} to u64 unsuccessful.")]
     U64ToUsizeError(u64),
+}
+
+/// Preserve the distinction between an unavailable witness and a transaction whose gas budget
+/// cannot pay for its authenticated proof. Both reject the transaction before state publication.
+impl From<crate::execution::syscalls::committed_data::CommittedDataError>
+    for TransactionExecutionError
+{
+    fn from(error: crate::execution::syscalls::committed_data::CommittedDataError) -> Self {
+        use crate::execution::syscalls::committed_data::CommittedDataError;
+        match error {
+            CommittedDataError::InsufficientGas { required, remaining } => {
+                Self::CommittedDataInsufficientGas { required, remaining }
+            }
+            error => Self::CommittedDataAvailability(error),
+        }
+    }
 }

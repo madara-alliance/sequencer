@@ -9,8 +9,8 @@ use blockifier::state::accessed_keys::AccessedKeys;
 use blockifier::state::cached_state::{CachedState, StateMaps};
 use blockifier::state::state_api::{StateReader, UpdatableState};
 use blockifier::state::stateful_compression_test_utils::decompress;
-use blockifier::test_utils::dict_state_reader::DictStateReader;
 use blockifier::test_utils::ALIAS_CONTRACT_ADDRESS;
+use blockifier::test_utils::dict_state_reader::DictStateReader;
 use blockifier::transaction::objects::{
     TransactionExecutionInfo,
     TransactionInfo,
@@ -24,12 +24,12 @@ use itertools::Itertools;
 use starknet_api::abi::abi_utils::{get_fee_token_var_address, selector_from_name};
 use starknet_api::block::{BlockHash, BlockInfo, BlockNumber, PreviousBlockNumber};
 use starknet_api::block_hash::block_hash_calculator::{
-    calculate_block_hash,
     BlockHeaderCommitments,
     PartialBlockHashComponents,
+    calculate_block_hash,
 };
-use starknet_api::contract_class::compiled_class_hash::{HashVersion, HashableCompiledClass};
 use starknet_api::contract_class::ContractClass;
+use starknet_api::contract_class::compiled_class_hash::{HashVersion, HashableCompiledClass};
 use starknet_api::core::{
     ChainId,
     ClassHash,
@@ -50,10 +50,10 @@ use starknet_api::executable_transaction::{
 use starknet_api::hash::StateRoots;
 use starknet_api::invoke_tx_args;
 use starknet_api::state::{SierraContractClass, StorageKey};
-use starknet_api::test_utils::invoke::{invoke_tx, InvokeTxArgs};
-use starknet_api::test_utils::{NonceManager, CHAIN_ID_FOR_TESTS, TEST_SEQUENCER_ADDRESS};
+use starknet_api::test_utils::invoke::{InvokeTxArgs, invoke_tx};
+use starknet_api::test_utils::{CHAIN_ID_FOR_TESTS, NonceManager, TEST_SEQUENCER_ADDRESS};
 use starknet_api::transaction::constants::TRANSFER_EVENT_NAME;
-use starknet_api::transaction::fields::{snos_block_number_from_proof_facts, Calldata, Fee, Tip};
+use starknet_api::transaction::fields::{Calldata, Fee, Tip, snos_block_number_from_proof_facts};
 use starknet_api::transaction::{Event, L1HandlerTransaction, L1ToL2Payload, MessageToL1};
 use starknet_committer::block_committer::input::{
     IsSubset,
@@ -74,7 +74,7 @@ use starknet_os::io::os_output_types::{
     TryFromOutputIter,
 };
 use starknet_os::io::test_utils::validate_kzg_segment;
-use starknet_os::runner::{run_os_stateless, DEFAULT_OS_LAYOUT};
+use starknet_os::runner::{DEFAULT_OS_LAYOUT, StoragePricing, run_os_stateless_with_pricing};
 use starknet_os::test_utils::coverage::expect_hint_coverage;
 use starknet_transaction_prover::running::committer_utils::{
     commit_state_diff,
@@ -84,21 +84,21 @@ use starknet_transaction_prover::running::committer_utils::{
 use starknet_types_core::felt::Felt;
 
 use crate::initial_state::{
-    calculate_strk_fee_token_address,
-    create_default_initial_state_data,
-    get_initial_deploy_account_tx,
     FlowTestState,
     InitialState,
     InitialStateData,
     OsExecutionContracts,
+    calculate_strk_fee_token_address,
+    create_default_initial_state_data,
+    get_initial_deploy_account_tx,
 };
 use crate::tests::NON_TRIVIAL_RESOURCE_BOUNDS;
 use crate::utils::{
+    ExecutionOutput,
     divide_vec_into_n_parts,
     execute_transactions,
     get_extended_initial_reads,
     maybe_dummy_block_hash_and_number,
-    ExecutionOutput,
 };
 
 const SEQUENCER_ADDRESS_FELT: Felt = Felt::from_hex_unchecked(TEST_SEQUENCER_ADDRESS);
@@ -115,6 +115,7 @@ pub(crate) struct TestBuilderConfig {
     pub(crate) use_kzg_da: bool,
     pub(crate) full_output: bool,
     pub(crate) private_keys: Option<Vec<Felt>>,
+    pub(crate) max_snos_full_output_cells: Option<usize>,
 }
 
 pub(crate) struct FlowTestTx {
@@ -213,6 +214,7 @@ impl OsTestExpectedValues {
 
 pub(crate) struct OsTestOutput<S: StateReader> {
     pub(crate) runner_output: StarknetOsRunnerOutput,
+    pub(crate) predicted_snos_full_output_cells_per_block: Vec<usize>,
     pub(crate) private_keys: Option<Vec<Felt>>,
     pub(crate) decompressed_state_diff: StateDiff,
     pub(crate) final_state: S,
@@ -387,11 +389,16 @@ pub(crate) struct TestRunner<S: FlowTestState> {
     pub(crate) messages_to_l1: Vec<MessageToL1>,
     pub(crate) messages_to_l2: Vec<MessageToL2>,
     pub(crate) private_keys: Option<Vec<Felt>>,
+    pub(crate) predicted_snos_full_output_cells_per_block: Vec<usize>,
 }
 
 impl<S: FlowTestState> TestRunner<S> {
     /// Runs the OS and creates the test output.
-    pub(crate) fn run(mut self) -> OsTestOutput<S> {
+    pub(crate) fn run(self) -> OsTestOutput<S> {
+        self.run_with_pricing(StoragePricing::Standard)
+    }
+
+    pub(crate) fn run_with_pricing(mut self, pricing: StoragePricing) -> OsTestOutput<S> {
         // This cached state holds the diff of the entire execution.
         let entire_state_diff = self.entire_cached_state.to_state_diff().unwrap().state_maps;
         let entire_initial_reads = get_extended_initial_reads(&self.entire_cached_state);
@@ -409,7 +416,7 @@ impl<S: FlowTestState> TestRunner<S> {
             state_maps_to_committer_state_diff(entire_state_diff.clone()),
         );
         let layout = DEFAULT_OS_LAYOUT;
-        let os_output = run_os_stateless(layout, self.os_hints).unwrap();
+        let os_output = run_os_stateless_with_pricing(layout, self.os_hints, pricing).unwrap();
 
         let decompressed_state_diff =
             state_maps_to_committer_state_diff(TestBuilder::<S>::get_decompressed_state_diff(
@@ -421,6 +428,8 @@ impl<S: FlowTestState> TestRunner<S> {
 
         OsTestOutput {
             runner_output: os_output,
+            predicted_snos_full_output_cells_per_block: self
+                .predicted_snos_full_output_cells_per_block,
             private_keys: self.private_keys,
             decompressed_state_diff,
             final_state,
@@ -440,6 +449,7 @@ pub(crate) struct TestBuilder<S: FlowTestState> {
     pub(crate) virtual_os: bool,
     pub(crate) messages_to_l1: Vec<MessageToL1>,
     pub(crate) messages_to_l2: Vec<MessageToL2>,
+    pub(crate) max_snos_full_output_cells: Option<usize>,
 
     per_block_txs: Vec<Vec<FlowTestTx>>,
 }
@@ -456,6 +466,8 @@ impl<S: FlowTestState> TestBuilder<S> {
         let chain_info =
             OsChainInfo::from(initial_state_data.initial_state.block_context.chain_info());
         let os_hints_config = OsHintsConfig {
+            use_committed_data: false,
+            committed_data_witnesses: Vec::new(),
             chain_info,
             use_kzg_da: config.use_kzg_da,
             full_output: config.full_output,
@@ -472,6 +484,7 @@ impl<S: FlowTestState> TestBuilder<S> {
             virtual_os,
             messages_to_l1: Vec::new(),
             messages_to_l2: Vec::new(),
+            max_snos_full_output_cells: config.max_snos_full_output_cells,
             per_block_txs: vec![vec![]],
         }
     }
@@ -857,13 +870,18 @@ impl<S: FlowTestState> TestBuilder<S> {
 
         let use_kzg_da = self.os_hints_config.use_kzg_da;
         let mut current_block_hash = BlockHash::default();
+        let mut predicted_snos_full_output_cells_per_block =
+            Vec::with_capacity(self.per_block_txs.len());
         for (block_index, block_txs_with_reason) in self.per_block_txs.into_iter().enumerate() {
-            let block_context = if self.virtual_os {
+            let mut block_context = if self.virtual_os {
                 // In virtual OS mode, the block context is the same as the base block context.
                 base_block_context.clone()
             } else {
                 BlockContext::from_base_context(&base_block_context, block_index, use_kzg_da)
             };
+            if let Some(max_output_cells) = self.max_snos_full_output_cells {
+                block_context.bouncer_config.max_snos_full_output_cells = max_output_cells;
+            }
 
             let (block_txs, revert_reasons, event_expectations_per_tx): (Vec<_>, Vec<_>, Vec<_>) =
                 block_txs_with_reason
@@ -879,13 +897,17 @@ impl<S: FlowTestState> TestBuilder<S> {
             // Clone the block info for later use.
             let block_info = block_context.block_info().clone();
             // Execute the transactions.
-            let ExecutionOutput { execution_outputs, mut final_state } =
-                execute_transactions::<CachedState<S>>(
-                    state,
-                    &block_txs,
-                    block_context.clone(),
-                    self.virtual_os,
-                );
+            let ExecutionOutput {
+                execution_outputs,
+                mut final_state,
+                predicted_snos_full_output_cells,
+            } = execute_transactions::<CachedState<S>>(
+                state,
+                &block_txs,
+                block_context.clone(),
+                self.virtual_os,
+            );
+            predicted_snos_full_output_cells_per_block.push(predicted_snos_full_output_cells);
             Self::verify_execution_outputs(
                 block_index,
                 &revert_reasons,
@@ -965,6 +987,7 @@ impl<S: FlowTestState> TestBuilder<S> {
             current_block_hash = new_block_hash;
 
             let os_block_input = OsBlockInput {
+                committed_data_witnesses: Vec::new(),
                 contract_state_commitment_info: commitment_infos.contracts_trie_commitment_info,
                 contract_class_commitment_info: commitment_infos.classes_trie_commitment_info,
                 address_to_storage_commitment_info: commitment_infos.storage_tries_commitment_infos,
@@ -1000,6 +1023,7 @@ impl<S: FlowTestState> TestBuilder<S> {
             messages_to_l1: self.messages_to_l1,
             messages_to_l2: self.messages_to_l2,
             private_keys: self.private_keys,
+            predicted_snos_full_output_cells_per_block,
         }
     }
 

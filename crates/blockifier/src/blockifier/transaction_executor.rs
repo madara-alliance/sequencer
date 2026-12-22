@@ -15,11 +15,12 @@ use crate::bouncer::{Bouncer, BouncerWeights, CasmHashComputationData};
 use crate::concurrency::worker_logic::WorkerExecutor;
 use crate::concurrency::worker_pool::WorkerPool;
 use crate::context::BlockContext;
+use crate::metrics::{TransactionExecutorMetrics, record_transaction_executor_metrics};
 use crate::state::cached_state::{CachedState, CommitmentStateDiff, StateMaps, TransactionalState};
 use crate::state::compiled_class_hash_migration::CompiledClassHashMigrationUpdater;
 use crate::state::errors::StateError;
 use crate::state::state_api::{StateReader, StateResult};
-use crate::state::stateful_compression::{allocate_aliases_in_storage, compress, CompressionError};
+use crate::state::stateful_compression::{CompressionError, allocate_aliases_in_storage, compress};
 use crate::transaction::errors::TransactionExecutionError;
 use crate::transaction::objects::TransactionExecutionInfo;
 use crate::transaction::transaction_execution::Transaction;
@@ -112,7 +113,10 @@ impl<S: StateReader> TransactionExecutor<S> {
             block_context.block_info().block_number,
             &block_context.versioned_constants.os_constants,
         )?;
-        Ok(Self::new_with_pool(block_state, block_context, config, worker_pool))
+        let preprocessed_state_changes_keys = block_state.to_state_diff()?.state_maps.keys();
+        let executor = Self::new_with_pool(block_state, block_context, config, worker_pool);
+        lock_bouncer(&executor.bouncer).seed_output_builtin(preprocessed_state_changes_keys);
+        Ok(executor)
     }
 
     // TODO(Yoni): consider making this c-tor private.
@@ -126,10 +130,11 @@ impl<S: StateReader> TransactionExecutor<S> {
 
     fn new_with_pool(
         block_state: CachedState<S>,
-        block_context: BlockContext,
+        mut block_context: BlockContext,
         config: TransactionExecutorConfig,
         worker_pool: Option<Arc<WorkerPool<CachedState<S>>>>,
     ) -> Self {
+        block_context.committed_data_read_set = Default::default();
         let bouncer_config = block_context.bouncer_config.clone();
         // Note: the state might not be empty even at this point; it is the creator's
         // responsibility to tune the bouncer according to pre and post block process.
@@ -140,6 +145,19 @@ impl<S: StateReader> TransactionExecutor<S> {
             block_state: Some(block_state),
             worker_pool,
         }
+    }
+
+    /// Seeds the SNOS output predictor with state changes applied before transaction execution.
+    pub fn seed_output_builtin_from_block_state(&mut self) -> StateResult<()> {
+        let state_changes_keys = self
+            .block_state
+            .as_mut()
+            .expect("Blockifier block context has been taken")
+            .to_state_diff()?
+            .state_maps
+            .keys();
+        lock_bouncer(&self.bouncer).seed_output_builtin(state_changes_keys);
+        Ok(())
     }
 
     /// Executes the given transaction on the state maintained by the executor.
@@ -155,27 +173,40 @@ impl<S: StateReader> TransactionExecutor<S> {
 
         // Executing a single transaction cannot be done in a concurrent mode.
         let concurrency_mode = false;
+        let transaction_context = self.block_context.fork_committed_data();
         let tx_execution_result =
-            tx.execute_raw(&mut transactional_state, &self.block_context, concurrency_mode);
+            tx.execute_raw(&mut transactional_state, &transaction_context, concurrency_mode);
         match tx_execution_result {
             Ok(tx_execution_info) => {
                 let state_diff = transactional_state.to_state_diff()?.state_maps;
                 let tx_state_changes_keys = state_diff.keys();
                 lock_bouncer(&self.bouncer).try_update(
+                    self.block_context.block_info.block_number,
                     &transactional_state,
                     &tx_state_changes_keys,
                     &tx_execution_info.summarize(&self.block_context.versioned_constants),
                     &tx_execution_info.summarize_builtins(),
-                    &tx_execution_info.receipt.resources,
+                    &tx_execution_info.bouncer_resources(),
                     &self.block_context.versioned_constants,
                     tx_execution_info.receipt.gas.l2_gas,
                 )?;
                 transactional_state.commit();
+                self.block_context
+                    .committed_data_read_set
+                    .replace_with(&transaction_context.committed_data_read_set);
 
                 Ok((tx_execution_info, state_diff))
             }
             Err(error) => {
                 transactional_state.abort();
+                // A witness allowance exhausted by earlier transactions closes this block.
+                // Retry once on an empty block; a transaction exceeding the allowance there
+                // remains a permanent transaction error, so it cannot loop through empty blocks.
+                if matches!(&error, crate::transaction::errors::TransactionExecutionError::CommittedDataAvailability(
+                    crate::execution::syscalls::committed_data::CommittedDataError::TooManyWitnesses
+                )) && !self.block_context.committed_data_read_set.is_empty() {
+                    return Err(TransactionExecutorError::BlockFull);
+                }
                 Err(TransactionExecutorError::TransactionExecutionError(error))
             }
         }
@@ -187,6 +218,7 @@ impl<S: StateReader> TransactionExecutor<S> {
         execution_deadline: Option<Instant>,
     ) -> Vec<TransactionExecutorResult<TransactionExecutionOutput>> {
         let mut results = Vec::new();
+        let mut execution_attempts = 0;
         for tx in txs {
             if let Some(deadline) = execution_deadline {
                 if Instant::now() > deadline {
@@ -194,6 +226,7 @@ impl<S: StateReader> TransactionExecutor<S> {
                     break;
                 }
             }
+            execution_attempts += 1;
             match self.execute(tx) {
                 Ok((tx_execution_info, state_diff)) => {
                     results.push(Ok((tx_execution_info, state_diff)))
@@ -202,6 +235,13 @@ impl<S: StateReader> TransactionExecutor<S> {
                 Err(error) => results.push(Err(error)),
             }
         }
+        record_transaction_executor_metrics(TransactionExecutorMetrics {
+            transactions: u64::try_from(txs.len()).expect("transaction count should fit in u64"),
+            committed_transactions: u64::try_from(results.len())
+                .expect("committed transaction count should fit in u64"),
+            execution_attempts,
+            ..Default::default()
+        });
         results
     }
 
@@ -272,6 +312,12 @@ pub(crate) fn finalize_block<S: StateReader>(
 
     let state_diff = block_state.to_state_diff()?.state_maps;
 
+    bouncer.log_output_builtin_final(
+        block_context.block_info.block_number,
+        &state_diff,
+        &block_context.versioned_constants,
+    );
+
     let compressed_state_diff = if block_context.versioned_constants.enable_stateful_compression {
         Some(compress(&state_diff, block_state, alias_contract_address)?.into())
     } else {
@@ -325,16 +371,19 @@ impl<S: StateReader + Send> TransactionExecutor<S> {
                     // when running Cairo natively, the real stack is used and could get overflowed
                     // (unlike the VM where the stack is simulated in the heap as a memory segment).
                     //
-                    // We pre-allocate the stack here, and not during Native execution (not trivial), so it
-                    // needs to be big enough ahead.
+                    // We pre-allocate the stack here, and not during Native execution (not
+                    // trivial), so it needs to be big enough ahead.
                     // However, making it very big is wasteful (especially with multi-threading).
-                    // So, the stack size should support calls with a reasonable gas limit, for extremely deep
-                    // recursions to reach out-of-gas before hitting the bottom of the recursion.
+                    // So, the stack size should support calls with a reasonable gas limit, for
+                    // extremely deep recursions to reach out-of-gas before
+                    // hitting the bottom of the recursion.
                     //
-                    // The gas upper bound is MAX_POSSIBLE_SIERRA_GAS, and sequencers must not raise it without
-                    // adjusting the stack size.
+                    // The gas upper bound is MAX_POSSIBLE_SIERRA_GAS, and sequencers must not raise
+                    // it without adjusting the stack size.
                     .stack_size(self.config.stack_size)
-                    .spawn_scoped(s, || self.execute_txs_sequentially_inner(&txs, execution_deadline))
+                    .spawn_scoped(s, || {
+                        self.execute_txs_sequentially_inner(&txs, execution_deadline)
+                    })
                     .expect("Failed to spawn thread")
                     .join()
                     .expect("Failed to join thread.")
@@ -361,7 +410,8 @@ impl<S: StateReader + Send + Sync> TransactionExecutor<S> {
     where
         S: 'static,
     {
-        if !self.config.concurrency_config.enabled {
+        // Read-set discounts follow accepted block order; speculative workers must not warm them.
+        if !self.config.concurrency_config.enabled || self.block_context.use_committed_data {
             log::debug!("Executing transactions sequentially.");
             self.execute_txs_sequentially(txs, execution_deadline)
         } else {

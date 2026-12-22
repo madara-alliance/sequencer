@@ -14,13 +14,14 @@ use rstest_reuse::apply;
 use starknet_api::abi::abi_utils::selector_from_name;
 use starknet_api::abi::constants::CONSTRUCTOR_ENTRY_POINT_NAME;
 use starknet_api::core::{
-    calculate_contract_address,
     ClassHash,
     ContractAddress,
     EntryPointSelector,
     Nonce,
+    calculate_contract_address,
 };
 use starknet_api::executable_transaction::{AccountTransaction as Transaction, TransactionType};
+use starknet_api::transaction::TransactionVersion;
 use starknet_api::transaction::constants::{
     DEPLOY_CONTRACT_FUNCTION_ENTRY_POINT_NAME,
     EXECUTE_ENTRY_POINT_NAME,
@@ -35,7 +36,6 @@ use starknet_api::transaction::fields::{
     TransactionSignature,
     ValidResourceBounds,
 };
-use starknet_api::transaction::TransactionVersion;
 use starknet_api::{calldata, class_hash, contract_address, felt, invoke_tx_args};
 use starknet_types_core::felt::Felt;
 
@@ -45,8 +45,6 @@ use crate::execution::contract_class::TrackedResource;
 use crate::execution::entry_point::CallEntryPoint;
 use crate::execution::errors::EntryPointExecutionError;
 use crate::execution::stack_trace::{
-    extract_trailing_cairo1_revert_trace,
-    gen_tx_execution_error_trace,
     Cairo1RevertHeader,
     Cairo1RevertSummary,
     ErrorStack,
@@ -54,22 +52,24 @@ use crate::execution::stack_trace::{
     MIN_CAIRO1_FRAME_LENGTH,
     TRACE_EXTRA_CHARS_SLACK,
     TRACE_LENGTH_CAP,
+    extract_trailing_cairo1_revert_trace,
+    gen_tx_execution_error_trace,
 };
 use crate::execution::syscalls::hint_processor::ENTRYPOINT_FAILED_ERROR_FELT;
+use crate::test_utils::BALANCE;
 use crate::test_utils::initial_test_state::{fund_account, test_state};
 use crate::test_utils::test_templates::cairo_version;
-use crate::test_utils::BALANCE;
 use crate::transaction::account_transaction::{AccountTransaction, ExecutionFlags};
 use crate::transaction::errors::TransactionExecutionError;
 use crate::transaction::objects::TransactionInfoCreator;
 use crate::transaction::test_utils::{
+    FaultyAccountTxCreatorArgs,
+    INVALID,
     block_context,
     create_account_tx_for_validate_test_nonce_0,
     default_all_resource_bounds,
     invoke_tx_with_default_flags,
     run_invoke_tx,
-    FaultyAccountTxCreatorArgs,
-    INVALID,
 };
 use crate::transaction::transactions::ExecutableTransaction;
 

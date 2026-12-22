@@ -19,7 +19,7 @@ use crate::execution::deprecated_syscalls::deprecated_syscall_executor::Deprecat
 use crate::execution::deprecated_syscalls::hint_processor::DeprecatedSyscallHintProcessor;
 use crate::execution::entry_point::{EntryPointExecutionContext, ExecutableCallEntryPoint};
 use crate::execution::errors::{EntryPointExecutionError, PostExecutionError, PreExecutionError};
-use crate::execution::execution_utils::{read_execution_retdata, Args, ReadOnlySegments};
+use crate::execution::execution_utils::{Args, ReadOnlySegments, read_execution_retdata};
 use crate::state::state_api::State;
 
 pub struct VmExecutionContext<'a> {
@@ -275,6 +275,7 @@ pub fn finalize_execution(
     syscall_handler.finalize();
 
     Ok(CallInfo {
+        unpaid_committed_data_resources: Default::default(),
         call: call.into(),
         execution: CallExecution {
             retdata: read_execution_retdata(&runner, retdata_size, &retdata_ptr)?,

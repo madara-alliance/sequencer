@@ -1,0 +1,10 @@
+--- output.cairo
++++ output.cairo
+@@ -76,2 +75,0 @@
+-    // Private proof cache: carried across calls and transactions, never published or reverted.
+-    committed_data_cache: DictAccess*,
+@@ -150,3 +148 @@
+-    messages_to_l1: MessageToL1Header*,
+-    messages_to_l2: MessageToL2Header*,
+-    committed_data_cache: DictAccess*,
++    messages_to_l1: MessageToL1Header*, messages_to_l2: MessageToL2Header*

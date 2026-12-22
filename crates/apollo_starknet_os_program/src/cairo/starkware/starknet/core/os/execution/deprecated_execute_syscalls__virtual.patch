@@ -1,0 +1,4 @@
+--- deprecated_execute_syscalls.cairo
++++ deprecated_execute_syscalls.cairo
+@@ -709 +708,0 @@
+-        committed_data_cache=outputs.committed_data_cache,

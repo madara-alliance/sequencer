@@ -15,7 +15,7 @@ use apollo_storage::global_root_marker::GlobalRootMarkerStorageWriter;
 use apollo_storage::header::HeaderStorageWriter;
 use apollo_storage::partial_block_hash::PartialBlockHashComponentsStorageWriter;
 use apollo_storage::state::StateStorageWriter;
-use apollo_storage::test_utils::{create_dir_for_testing, TestStorageBuilder};
+use apollo_storage::test_utils::{TestStorageBuilder, create_dir_for_testing};
 use apollo_storage::{StorageConfig, StorageScope, StorageWriter};
 use assert_matches::assert_matches;
 use blockifier::context::ChainInfo;
@@ -23,7 +23,7 @@ use blockifier_test_utils::cairo_versions::{CairoVersion, RunnableCairo1};
 use blockifier_test_utils::contracts::FeatureContract;
 use blockifier_test_utils::fee_token_addresses::EXPECTED_STRK_FEE_TOKEN_ADDRESS;
 use cairo_lang_starknet_classes::casm_contract_class::CasmContractClass;
-use expect_test::{expect, Expect};
+use expect_test::{Expect, expect};
 use indexmap::IndexMap;
 use mempool_test_utils::starknet_api_test_utils::{AccountTransactionGenerator, Contract};
 use starknet_api::abi::abi_utils::get_fee_token_var_address;
@@ -38,13 +38,13 @@ use starknet_api::block::{
     GasPricePerToken,
 };
 use starknet_api::block_hash::block_hash_calculator::{
-    calculate_block_hash,
     BlockHeaderCommitments,
     PartialBlockHashComponents,
+    calculate_block_hash,
 };
 use starknet_api::block_hash::state_diff_hash::calculate_state_diff_hash;
-use starknet_api::contract_class::compiled_class_hash::HashVersion;
 use starknet_api::contract_class::ContractClass;
+use starknet_api::contract_class::compiled_class_hash::HashVersion;
 use starknet_api::core::{
     ClassHash,
     ContractAddress,
@@ -382,7 +382,7 @@ fn initialize_papyrus_test_state(
 /// `cargo +nightly-2025-07-14 test -p starknet_os_flow_tests --features
 /// starknet_transaction_prover/stwo_proving --release generate_proof_fixtures -- --ignored`.
 pub const EXPECTED_PROOF_FLOW_GENESIS_GLOBAL_ROOT: Expect =
-    expect!["0x336450f02378f1a783e9d5fbf034e14bbb35fa0c19ca08026fbc38b6177a1f7"];
+    expect!["0x22511ec58f0622c12eca5594c00a873a0edf7cb4683f6b89beac6d84107c75f"];
 
 pub fn integration_test_genesis_global_root() -> GlobalRoot {
     GlobalRoot(Felt::from_hex_unchecked(EXPECTED_PROOF_FLOW_GENESIS_GLOBAL_ROOT.data()))

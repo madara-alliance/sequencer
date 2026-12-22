@@ -14,14 +14,14 @@ use primitive_types::H160;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use starknet_types_core::felt::{Felt, NonZeroFelt};
-use starknet_types_core::hash::{Blake2Felt252, Pedersen, StarkHash as CoreStarkHash};
+use starknet_types_core::hash::{Pedersen, StarkHash as CoreStarkHash};
 
 use crate::block::StarknetVersion;
 use crate::crypto::utils::PublicKey;
 use crate::hash::{HashOutput, PoseidonHash, StarkHash};
 use crate::serde_utils::{BytesAsHex, PrefixedBytesAsHex};
 use crate::transaction::fields::{Calldata, ContractAddressSalt};
-use crate::{impl_from_through_intermediate, StarknetApiError, StarknetApiResult};
+use crate::{StarknetApiError, StarknetApiResult, hash_cache, impl_from_through_intermediate};
 
 /// Felt.
 pub fn ascii_as_felt(ascii_str: &str) -> Result<Felt, StarknetApiError> {
@@ -100,52 +100,19 @@ impl ChainId {
     }
 }
 
-/// Hex of 'StarknetOsConfig3' (Pedersen-based OS config hash, used before the V4 cutover).
-pub const STARKNET_OS_CONFIG_HASH_VERSION_V3: Felt =
-    Felt::from_hex_unchecked("0x537461726b6e65744f73436f6e66696733");
-
-/// Hex of 'StarknetOsConfig4' (Blake-based OS config hash, used from the V4 cutover).
-pub const STARKNET_OS_CONFIG_HASH_VERSION_V4: Felt =
-    Felt::from_hex_unchecked("0x537461726b6e65744f73436f6e66696734");
+pub use starknet_os_config::{
+    OsConfigHashVersion,
+    STARKNET_OS_CONFIG_HASH_VERSION_V3,
+    STARKNET_OS_CONFIG_HASH_VERSION_V4,
+};
 
 /// The first Starknet version at which the OS config hash is computed with Blake (V4) instead of
 /// Pedersen (V3).
 const OS_CONFIG_HASH_V4_CUTOVER: StarknetVersion = StarknetVersion::V0_14_3;
 
-/// Selects the hash function and version short-string used to compute the OS config hash.
-/// Gated by the block's Starknet version so that blocks produced before the cutover remain
-/// re-executable / re-provable with their original (Pedersen) hash.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OsConfigHashVersion {
-    /// Pedersen hash, prefixed with 'StarknetOsConfig3'.
-    V3,
-    /// Blake hash, prefixed with 'StarknetOsConfig4'.
-    V4,
-}
-
 impl From<StarknetVersion> for OsConfigHashVersion {
     fn from(starknet_version: StarknetVersion) -> Self {
         if starknet_version < OS_CONFIG_HASH_V4_CUTOVER { Self::V3 } else { Self::V4 }
-    }
-}
-
-impl From<OsConfigHashVersion> for Felt {
-    fn from(hash_version: OsConfigHashVersion) -> Self {
-        match hash_version {
-            OsConfigHashVersion::V3 => STARKNET_OS_CONFIG_HASH_VERSION_V3,
-            OsConfigHashVersion::V4 => STARKNET_OS_CONFIG_HASH_VERSION_V4,
-        }
-    }
-}
-
-const DEFAULT_PUBLIC_KEYS_HASH: Felt = Felt::ZERO;
-
-fn compute_public_keys_hash(public_keys: Option<&Vec<Felt>>) -> Felt {
-    match public_keys {
-        Some(public_keys) if !public_keys.is_empty() => {
-            Blake2Felt252::encode_felt252_data_and_calc_blake_hash(public_keys)
-        }
-        _ => DEFAULT_PUBLIC_KEYS_HASH,
     }
 }
 
@@ -172,31 +139,21 @@ impl Default for OsChainInfo {
 impl OsChainInfo {
     /// Computes the OS config hash for the given chain info and Starknet version.
     /// The hash function (Pedersen for V3, Blake for V4) and the version short-string are selected
-    /// by `starknet_version`; see [`OsConfigHashVersion`]. The public keys hash, when present, is
-    /// computed with Blake (matching the Cairo `get_public_keys_hash`).
+    /// by `starknet_version`; see [`OsConfigHashVersion`]. This also applies to the public keys
+    /// digest.
     pub fn compute_os_config_hash(
         &self,
         public_keys: Option<&Vec<Felt>>,
         starknet_version: StarknetVersion,
     ) -> Result<Felt, StarknetApiError> {
-        let hash_version = OsConfigHashVersion::from(starknet_version);
-        let mut data = vec![
-            Felt::from(hash_version),
-            (&self.chain_id).try_into().map_err(|_| StarknetApiError::OutOfRange {
-                string: format!("Invalid chain ID (cannot convert to Felt): {:?}", self.chain_id),
-            })?,
+        let chain_id = (&self.chain_id).try_into().map_err(|_| StarknetApiError::OutOfRange {
+            string: format!("Invalid chain ID (cannot convert to Felt): {:?}", self.chain_id),
+        })?;
+        Ok(OsConfigHashVersion::from(starknet_version).compute_hash(
+            chain_id,
             self.strk_fee_token_address.into(),
-        ];
-        let public_keys_hash = compute_public_keys_hash(public_keys);
-        if public_keys_hash != DEFAULT_PUBLIC_KEYS_HASH {
-            data.push(public_keys_hash);
-        }
-        Ok(match hash_version {
-            OsConfigHashVersion::V3 => Pedersen::hash_array(&data),
-            OsConfigHashVersion::V4 => {
-                Blake2Felt252::encode_felt252_data_and_calc_blake_hash(&data)
-            }
-        })
+            public_keys.map_or(&[], Vec::as_slice),
+        ))
     }
 
     /// Computes the virtual OS config hash (without public keys).
@@ -329,9 +286,14 @@ pub fn calculate_contract_address(
     constructor_calldata: &Calldata,
     deployer_address: ContractAddress,
 ) -> Result<ContractAddress, StarknetApiError> {
-    let constructor_calldata_hash = Pedersen::hash_array(&constructor_calldata.0);
+    let constructor_calldata_hash = hash_cache::pedersen_array_get(&constructor_calldata.0)
+        .unwrap_or_else(|| {
+            let result = Pedersen::hash_array(&constructor_calldata.0);
+            hash_cache::pedersen_array_insert(&constructor_calldata.0, result);
+            result
+        });
     let contract_address_prefix = format!("0x{}", hex::encode(CONTRACT_ADDRESS_PREFIX));
-    let address = Pedersen::hash_array(&[
+    let values = [
         Felt::from_hex(contract_address_prefix.as_str()).map_err(|_| {
             StarknetApiError::OutOfRange { string: contract_address_prefix.clone() }
         })?,
@@ -339,7 +301,12 @@ pub fn calculate_contract_address(
         salt.0,
         class_hash.0,
         constructor_calldata_hash,
-    ]);
+    ];
+    let address = hash_cache::pedersen_array_get(&values).unwrap_or_else(|| {
+        let result = Pedersen::hash_array(&values);
+        hash_cache::pedersen_array_insert(&values, result);
+        result
+    });
     let (_, address) = address.div_rem(&L2_ADDRESS_UPPER_BOUND);
 
     ContractAddress::try_from(address)

@@ -1,0 +1,7 @@
+--- deploy_contract.cairo
++++ deploy_contract.cairo
+@@ -12 +11,0 @@
+-from starkware.starknet.core.os.execution.committed_data import COMMITTED_DATA_CONTRACT_ADDRESS
+@@ -51,2 +49,0 @@
+-
+-    assert_not_zero(contract_address - COMMITTED_DATA_CONTRACT_ADDRESS);

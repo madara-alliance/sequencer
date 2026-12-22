@@ -135,6 +135,9 @@
     "CommonHint": "GetPublicKeys"
   },
   {
+    "OsHint": "LoadUseCommittedData"
+  },
+  {
     "OsHint": "LoadClass"
   },
   {

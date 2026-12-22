@@ -10,13 +10,13 @@ use starknet_api::contract_class::compiled_class_hash::HashVersion;
 use starknet_api::core::{ContractAddress, Nonce};
 use starknet_api::test_utils::declare::executable_declare_tx;
 use starknet_api::test_utils::{NonceManager, TEST_ERC20_CONTRACT_ADDRESS2};
+use starknet_api::transaction::TransactionVersion;
 use starknet_api::transaction::constants::DEPLOY_CONTRACT_FUNCTION_ENTRY_POINT_NAME;
 use starknet_api::transaction::fields::{ContractAddressSalt, Fee, ValidResourceBounds};
-use starknet_api::transaction::TransactionVersion;
 use starknet_api::{contract_address, declare_tx_args, felt, invoke_tx_args, nonce, storage_key};
 use starknet_types_core::felt::Felt;
 
-use super::WorkerExecutor;
+use super::{ConcurrencyMetrics, WorkerExecutor};
 use crate::bouncer::Bouncer;
 use crate::concurrency::fee_utils::STORAGE_READ_SEQUENCER_BALANCE_INDICES;
 use crate::concurrency::scheduler::{Task, TransactionStatus};
@@ -27,9 +27,9 @@ use crate::context::{BlockContext, TransactionContext};
 use crate::fee::fee_utils::get_sequencer_balance_keys;
 use crate::state::cached_state::StateMaps;
 use crate::state::state_api::StateReader;
+use crate::test_utils::BALANCE;
 use crate::test_utils::contracts::FeatureContractTrait;
 use crate::test_utils::initial_test_state::test_state;
-use crate::test_utils::BALANCE;
 use crate::transaction::account_transaction::AccountTransaction;
 use crate::transaction::objects::HasRelatedFeeType;
 use crate::transaction::test_utils::{
@@ -896,4 +896,20 @@ fn test_worker_commit_phase_with_halt() {
         let result = execution_output.result.as_ref();
         assert!(!result.unwrap().is_reverted());
     }
+}
+
+#[test]
+fn concurrency_metrics_snapshot_has_named_counters() {
+    let metrics = ConcurrencyMetrics::default();
+    metrics.count_execute();
+    metrics.count_execute();
+    metrics.count_validate();
+    metrics.count_abort();
+    metrics.count_abort_in_commit();
+
+    let snapshot = metrics.snapshot();
+    assert_eq!(snapshot.execution_attempts, 2);
+    assert_eq!(snapshot.validation_attempts, 1);
+    assert_eq!(snapshot.aborts, 1);
+    assert_eq!(snapshot.commit_phase_aborts, 1);
 }

@@ -13,5 +13,5 @@ fn required_cairo_native_version_test() {
         })
         .next()
         .expect("cairo-native dependency not found in root toml file.");
-    assert_eq!(REQUIRED_CAIRO_NATIVE_VERSION, cairo_native_version);
+    assert_eq!(REQUIRED_CAIRO_NATIVE_VERSION, cairo_native_version.trim_start_matches('='));
 }

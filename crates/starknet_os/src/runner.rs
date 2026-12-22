@@ -1,4 +1,15 @@
-use apollo_starknet_os_program::{AGGREGATOR_PROGRAM, OS_PROGRAM, VIRTUAL_OS_PROGRAM};
+use apollo_starknet_os_program::{
+    AGGREGATOR_PROGRAM,
+    LEGACY_STORAGE_OS_PROGRAM,
+    OS_PROGRAM,
+    PROGRAM_HASHES,
+    VIRTUAL_OS_PROGRAM,
+};
+use blockifier::blockifier_versioned_constants::{
+    VERSIONED_CONSTANTS_V0_14_3,
+    VERSIONED_CONSTANTS_V0_14_3_LEGACY_STORAGE,
+    VersionedConstants,
+};
 use blockifier::execution::contract_class::TrackedResource;
 use blockifier::state::state_api::StateReader;
 use cairo_vm::cairo_run::CairoRunConfig;
@@ -20,7 +31,7 @@ use crate::hint_processor::common_hint_processor::CommonHintProcessor;
 use crate::hint_processor::panicking_state_reader::PanickingStateReader;
 use crate::hint_processor::snos_hint_processor::SnosHintProcessor;
 use crate::hints::hint_implementation::output::OUTPUT_ATTRIBUTE_FACT_TOPOLOGY;
-use crate::io::os_input::{OsBlockInput, OsHints, StarknetOsInput};
+use crate::io::os_input::{OsBlockInput, OsHints, OsInputError, StarknetOsInput};
 use crate::io::os_output::{StarknetAggregatorRunnerOutput, StarknetOsRunnerOutput};
 use crate::io::virtual_os_output::VirtualOsRunnerOutput;
 use crate::metrics::{AggregatorMetrics, OsMetrics};
@@ -42,7 +53,9 @@ pub(crate) fn run_program<HP: HintProcessor + CommonHintProcessor>(
     hint_processor: &mut HP,
 ) -> Result<RunnerReturnObject, StarknetOsError> {
     // Init CairoRunConfig.
-    let cairo_run_config = CairoRunConfig { layout, relocate_mem: true, ..Default::default() };
+    // Cairo PIE construction reads the VM's segmented memory directly. Building dense relocated
+    // memory here only duplicates the completed VM state and causes a large end-of-run RSS spike.
+    let cairo_run_config = CairoRunConfig { layout, relocate_mem: false, ..Default::default() };
     let allow_missing_builtins = cairo_run_config.allow_missing_builtins.unwrap_or(false);
 
     // Init cairo runner.
@@ -94,17 +107,70 @@ pub(crate) fn run_program<HP: HintProcessor + CommonHintProcessor>(
     Ok(RunnerReturnObject { raw_output, cairo_pie, cairo_runner })
 }
 
+/// A proof worker must use the same storage prices for replay and Cairo execution.
+/// Select a compiled program, never a caller-supplied program hash.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum StoragePricing {
+    #[default]
+    Standard,
+    Legacy,
+}
+
+impl StoragePricing {
+    pub fn for_constants(constants: Option<&VersionedConstants>) -> Result<Self, OsInputError> {
+        let Some(constants) = constants else { return Ok(Self::Standard) };
+        if constants.os_constants == VERSIONED_CONSTANTS_V0_14_3.os_constants {
+            Ok(Self::Standard)
+        } else if constants.os_constants == VERSIONED_CONSTANTS_V0_14_3_LEGACY_STORAGE.os_constants
+        {
+            Ok(Self::Legacy)
+        } else {
+            Err(OsInputError::UnsupportedOsConstants)
+        }
+    }
+
+    pub(crate) fn constants(self) -> &'static VersionedConstants {
+        match self {
+            Self::Standard => &VERSIONED_CONSTANTS_V0_14_3,
+            Self::Legacy => &VERSIONED_CONSTANTS_V0_14_3_LEGACY_STORAGE,
+        }
+    }
+
+    pub fn program_hash(self) -> Felt {
+        match self {
+            Self::Standard => PROGRAM_HASHES.os,
+            Self::Legacy => PROGRAM_HASHES.os_legacy_storage,
+        }
+    }
+
+    pub fn program(self) -> &'static Program {
+        match self {
+            Self::Standard => &OS_PROGRAM,
+            Self::Legacy => &LEGACY_STORAGE_OS_PROGRAM,
+        }
+    }
+}
+
 pub fn run_os<S: StateReader>(
+    layout: LayoutName,
+    os_hints: OsHints,
+    state_readers: Vec<S>,
+) -> Result<StarknetOsRunnerOutput, StarknetOsError> {
+    run_os_with_pricing(layout, os_hints, state_readers, StoragePricing::Standard)
+}
+
+fn run_os_with_pricing<S: StateReader>(
     layout: LayoutName,
     OsHints {
         os_hints_config,
         os_input: StarknetOsInput { os_block_inputs, deprecated_compiled_classes, compiled_classes },
     }: OsHints,
     state_readers: Vec<S>,
+    pricing: StoragePricing,
 ) -> Result<StarknetOsRunnerOutput, StarknetOsError> {
-    // Create the hint processor.
+    let program = pricing.program();
     let mut snos_hint_processor = SnosHintProcessor::new(
-        &OS_PROGRAM,
+        program,
         os_hints_config,
         os_block_inputs.iter().collect(),
         deprecated_compiled_classes,
@@ -112,8 +178,11 @@ pub fn run_os<S: StateReader>(
         state_readers,
     )?;
 
+    // The syscall hint writes the remaining gas before Cairo validates the same amount.
+    snos_hint_processor.storage_pricing = pricing;
+
     // Run the OS program.
-    let runner_output = run_program(layout, &OS_PROGRAM, &mut snos_hint_processor)?;
+    let runner_output = run_program(layout, program, &mut snos_hint_processor)?;
     generate_os_output(runner_output, snos_hint_processor)
 }
 
@@ -151,6 +220,8 @@ fn generate_os_output(
         da_segment: snos_hint_processor.get_da_segment().take(),
         metrics: OsMetrics::new(&mut runner_output.cairo_runner, &snos_hint_processor)?,
         #[cfg(any(test, feature = "testing"))]
+        committed_data_finalizations: snos_hint_processor.committed_finalizations.clone(),
+        #[cfg(any(test, feature = "testing"))]
         txs_trace: snos_hint_processor
             .get_current_execution_helper()
             .unwrap()
@@ -168,8 +239,16 @@ pub fn run_os_stateless(
     layout: LayoutName,
     os_hints: OsHints,
 ) -> Result<StarknetOsRunnerOutput, StarknetOsError> {
+    run_os_stateless_with_pricing(layout, os_hints, StoragePricing::Standard)
+}
+
+pub fn run_os_stateless_with_pricing(
+    layout: LayoutName,
+    os_hints: OsHints,
+    pricing: StoragePricing,
+) -> Result<StarknetOsRunnerOutput, StarknetOsError> {
     let n_blocks = os_hints.os_input.os_block_inputs.len();
-    run_os(layout, os_hints, vec![PanickingStateReader; n_blocks])
+    run_os_with_pricing(layout, os_hints, vec![PanickingStateReader; n_blocks], pricing)
 }
 
 /// Run the Aggregator.
@@ -239,4 +318,33 @@ pub fn run_virtual_os(
         raw_output: runner_output.raw_output,
         cairo_pie: runner_output.cairo_pie,
     })
+}
+
+#[cfg(test)]
+mod storage_pricing_tests {
+    use apollo_starknet_os_program::program_hash::compute_program_hash_blake;
+    use blockifier::blockifier_versioned_constants::VERSIONED_CONSTANTS_V0_14_2;
+
+    use super::*;
+
+    #[test]
+    fn matches_storage_pricing_to_compiled_programs() {
+        assert!(StoragePricing::for_constants(Some(&VERSIONED_CONSTANTS_V0_14_2)).is_err());
+        assert_eq!(StoragePricing::for_constants(None).unwrap(), StoragePricing::Standard);
+        for (constants, expected, read, write) in [
+            (&*VERSIONED_CONSTANTS_V0_14_3, StoragePricing::Standard, 24070, 59970),
+            (&*VERSIONED_CONSTANTS_V0_14_3_LEGACY_STORAGE, StoragePricing::Legacy, 18070, 44970),
+        ] {
+            let pricing = StoragePricing::for_constants(Some(constants)).unwrap();
+            assert_eq!(pricing, expected);
+            assert_eq!(
+                pricing.program_hash(),
+                compute_program_hash_blake(pricing.program()).unwrap()
+            );
+            let costs = &constants.os_constants.gas_costs.syscalls;
+            assert_eq!(costs.storage_read.base_syscall_cost(), read);
+            assert_eq!(costs.storage_write.base_syscall_cost(), write);
+            assert_eq!(constants.os_constants.execute_max_sierra_gas.0, 1_110_000_000);
+        }
+    }
 }

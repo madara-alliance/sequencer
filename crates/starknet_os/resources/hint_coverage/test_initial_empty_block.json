@@ -90,6 +90,9 @@
     "CommonHint": "GetPublicKeys"
   },
   {
+    "OsHint": "LoadUseCommittedData"
+  },
+  {
     "OsHint": "GuessBlockInfo"
   },
   {

@@ -39,8 +39,8 @@ use crate::py_objects::{
     PyVersionedConstantsOverrides,
 };
 use crate::py_state_diff::{PyBlockInfo, PyStateDiff};
-use crate::py_transaction::{py_tx, PyClassInfo, PY_TX_PARSING_ERR};
-use crate::py_utils::{int_to_chain_id, into_block_number_hash_pair, PyFelt};
+use crate::py_transaction::{PY_TX_PARSING_ERR, PyClassInfo, py_tx};
+use crate::py_utils::{PyFelt, int_to_chain_id, into_block_number_hash_pair};
 use crate::storage::{
     PapyrusStorage,
     RawDeclaredClassMapping,
@@ -201,12 +201,9 @@ impl PyBlockExecutor {
             .into_iter()
             // Note: there might be less results than txs (if there is no room for all of them).
             .map(|result| match result {
-                Ok((tx_execution_info, _state_diff)) => (
-                    true,
-                    serialize_tx_execution_info(
-                        tx_execution_info,
-                    ),
-                ),
+                Ok((tx_execution_info, _state_diff)) => {
+                    (true, serialize_tx_execution_info(tx_execution_info))
+                }
                 Err(error) => (false, serialize_failure_reason(error)),
             })
             .collect();
@@ -381,7 +378,8 @@ impl PyBlockExecutor {
         Self {
             bouncer_config: BouncerConfig {
                 block_max_capacity,
-                builtin_instance_limits: BuiltinInstanceLimits::default(),
+                builtin_pricing: BuiltinInstanceLimits::default().into(),
+                ..Default::default()
             },
             tx_executor_config: TransactionExecutorConfig {
                 concurrency_config: concurrency_config.into(),

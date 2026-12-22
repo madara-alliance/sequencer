@@ -117,6 +117,8 @@ pub trait SyscallExecutor {
 
     fn versioned_constants(&self) -> &VersionedConstants;
 
+    fn starknet_version(&self) -> starknet_api::block::StarknetVersion;
+
     fn update_revert_gas_with_next_remaining_gas(&mut self, next_remaining_gas: GasAmount);
 
     fn call_contract(

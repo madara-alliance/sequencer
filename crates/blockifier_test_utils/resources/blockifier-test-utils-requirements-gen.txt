@@ -10,7 +10,7 @@
 # deactivate
 # rm -r reqs_venv
 # ```
-cairo-lang==0.14.0.1
+cairo-lang @ https://github.com/madara-alliance/cairo-lang/releases/download/madara-0.14.3-1-compiler.0.14.0.1/cairo-lang-0.14.0.1.zip#sha256=d53473245f8d0d7d62d77ad5c1715959f61ce128bb369e8e7662040aabed98df
 # pytest-asyncio 1.1.0 depends on backports.asyncio.runner, which is not compatible with python 3.11
 # or above.
 pytest-asyncio<=1.0.0

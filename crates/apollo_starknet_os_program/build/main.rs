@@ -21,7 +21,15 @@ async fn main() {
     std::fs::write(out_dir.join("virtual_os_swapped_files.json"), swapped_files_json)
         .expect("Failed to write virtual_os_swapped_files.json");
 
+    let legacy_root = compile_program::legacy_storage_root()
+        .expect("Failed to prepare the legacy storage pricing OS");
     let mut task_set = tokio::task::JoinSet::new();
+    task_set.spawn(compile_program::compile_and_output_program(
+        out_dir.clone(),
+        "starkware/starknet/core/os/os.cairo",
+        "starknet_os_legacy_storage",
+        Some(legacy_root.path().to_owned()),
+    ));
     #[cfg(feature = "test_programs")]
     task_set.spawn(compile_program::compile_test_contracts(out_dir.clone()));
     task_set.spawn(compile_program::compile_and_output_program(

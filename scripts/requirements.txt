@@ -8,7 +8,7 @@ autoflake==2.3.1
 bitarray==3.8.1
 black==23.1a1
 cachetools==6.2.6
-cairo-lang==0.14.3a3
+cairo-lang @ https://github.com/madara-alliance/cairo-lang/releases/download/madara-0.14.3-1/cairo_lang-0.14.3a3.tar.gz#sha256=8dc49e263d4251c4cf1c9772fe1b212d0f8b4e2c024d32a5584b496e4f20bd98
 certifi==2026.4.22
 charset-normalizer==3.4.7
 ckzg==2.1.7

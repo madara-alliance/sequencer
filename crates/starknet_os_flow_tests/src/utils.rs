@@ -6,6 +6,7 @@ use blockifier::blockifier::config::TransactionExecutorConfig;
 use blockifier::blockifier::transaction_executor::{
     TransactionExecutionOutput,
     TransactionExecutor,
+    TransactionExecutorResult,
 };
 use blockifier::context::BlockContext;
 use blockifier::state::cached_state::{CachedState, StateMaps};
@@ -15,15 +16,15 @@ use blockifier::transaction::transaction_execution::Transaction;
 use blockifier_test_utils::cairo_versions::CairoVersion;
 use blockifier_test_utils::contracts::FeatureContract;
 use starknet_api::block::{BlockHash, BlockHashAndNumber, BlockNumber};
-use starknet_api::contract_class::compiled_class_hash::HashVersion;
 use starknet_api::contract_class::ContractClass;
+use starknet_api::contract_class::compiled_class_hash::HashVersion;
 use starknet_api::core::{ClassHash, ContractAddress, Nonce, PatriciaKey};
 use starknet_api::declare_tx_args;
 use starknet_api::executable_transaction::{AccountTransaction, DeclareTransaction};
 use starknet_api::test_utils::declare::declare_tx;
-use starknet_api::test_utils::{test_block_hash, NonceManager, CHAIN_ID_FOR_TESTS};
-use starknet_api::transaction::fields::{Fee, ValidResourceBounds};
+use starknet_api::test_utils::{CHAIN_ID_FOR_TESTS, NonceManager, test_block_hash};
 use starknet_api::transaction::TransactionVersion;
+use starknet_api::transaction::fields::{Fee, ValidResourceBounds};
 use starknet_committer::block_committer::input::{StarknetStorageKey, StarknetStorageValue};
 use starknet_os::hints::hint_implementation::deprecated_compiled_class::class_hash::compute_deprecated_class_hash;
 use starknet_os::hints::vars::Const;
@@ -36,6 +37,7 @@ use crate::tests::NON_TRIVIAL_RESOURCE_BOUNDS;
 pub(crate) struct ExecutionOutput<S: StateReader + Send> {
     pub(crate) execution_outputs: Vec<TransactionExecutionOutput>,
     pub(crate) final_state: CachedState<S>,
+    pub(crate) predicted_snos_full_output_cells: usize,
 }
 
 /// Executes the given transactions on the given state and block context with default execution
@@ -85,8 +87,33 @@ pub(crate) fn execute_transactions<S: StateReader + Send>(
         executor.finalize().expect("Failed to finalize block.");
     }
 
+    let predicted_snos_full_output_cells =
+        executor.bouncer.lock().unwrap().predicted_snos_full_output_cells();
     let final_state = executor.block_state.unwrap();
-    ExecutionOutput { execution_outputs, final_state }
+    ExecutionOutput { execution_outputs, final_state, predicted_snos_full_output_cells }
+}
+
+/// Executes a transaction batch using Blockifier's concurrent admission path and retains errors so
+/// tests can verify that rejected work is rolled back while later work still executes.
+pub(crate) fn execute_transactions_concurrently<S: StateReader + Send + Sync + 'static>(
+    initial_state: S,
+    txs: &[Transaction],
+    block_context: BlockContext,
+) -> (Vec<TransactionExecutorResult<TransactionExecutionOutput>>, CachedState<S>, usize) {
+    let block_number_hash_pair =
+        maybe_dummy_block_hash_and_number(block_context.block_info().block_number);
+    let mut executor = TransactionExecutor::pre_process_and_create(
+        initial_state,
+        block_context,
+        block_number_hash_pair.map(|(number, hash)| BlockHashAndNumber { hash, number }),
+        TransactionExecutorConfig::create_for_testing(true),
+    )
+    .expect("Failed to create concurrent transaction executor.");
+    let execution_results = executor.execute_txs(txs, None);
+    executor.finalize().expect("Failed to finalize concurrent block.");
+    let predicted_snos_full_output_cells =
+        executor.bouncer.lock().unwrap().predicted_snos_full_output_cells();
+    (execution_results, executor.block_state.unwrap(), predicted_snos_full_output_cells)
 }
 
 pub(crate) fn create_cairo1_bootstrap_declare_tx(

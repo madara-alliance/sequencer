@@ -1,0 +1,4 @@
+--- transaction_impls.cairo
++++ transaction_impls.cairo
+@@ -517 +516,0 @@
+-        committed_data_cache=outputs.committed_data_cache,

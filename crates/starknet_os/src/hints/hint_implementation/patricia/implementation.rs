@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use blockifier::state::state_api::StateReader;
 use cairo_vm::any_box;
@@ -18,9 +19,6 @@ use starknet_types_core::felt::Felt;
 use crate::hint_processor::snos_hint_processor::SnosHintProcessor;
 use crate::hints::error::{OsHintError, OsHintResult};
 use crate::hints::hint_implementation::patricia::utils::{
-    build_update_tree,
-    create_preimage_mapping,
-    patricia_guess_descents,
     DecodeNodeCase,
     DescentMap,
     DescentStart,
@@ -28,6 +26,9 @@ use crate::hints::hint_implementation::patricia::utils::{
     LayerIndex,
     Path,
     UpdateTree,
+    build_update_tree,
+    create_preimage_mapping,
+    patricia_guess_descents,
 };
 use crate::hints::types::HintContext;
 use crate::hints::vars::{CairoStruct, Ids, Scope};
@@ -70,7 +71,7 @@ pub(crate) fn set_bit<S: StateReader>(
 }
 
 pub(crate) fn set_ap_to_descend(mut ctx: HintContext<'_>) -> OsHintResult {
-    let descent_map: &DescentMap = ctx.exec_scopes.get_ref(Scope::DescentMap.into())?;
+    let descent_map: &Arc<DescentMap> = ctx.exec_scopes.get_ref(Scope::DescentMap.into())?;
 
     let height = SubTreeHeight(ctx.fetch_as(Ids::Height)?);
 
@@ -221,7 +222,7 @@ pub(crate) fn build_descent_map<S: StateReader>(
     let descent_map = patricia_guess_descents(height, &node, &preimage_map, prev_root, new_root)?;
 
     ctx.insert_into_scope(Scope::Node, node);
-    ctx.insert_into_scope(Scope::DescentMap, descent_map);
+    ctx.insert_into_scope(Scope::DescentMap, Arc::new(descent_map));
 
     // We do not build `common_args` as it is a Python trick to enter new scopes with a
     // dict destructuring one-liner as the dict references itself. Neat trick that does not
@@ -237,7 +238,7 @@ pub(crate) fn build_descent_map<S: StateReader>(
 fn enter_scope_specific_node(node: UpdateTree, exec_scopes: &mut ExecutionScopes) -> OsHintResult {
     // No need to insert the preimage map into the scope, as we extract it directly
     // from the execution helper.
-    let descent_map: DescentMap = exec_scopes.get(Scope::DescentMap.into())?;
+    let descent_map: Arc<DescentMap> = exec_scopes.get(Scope::DescentMap.into())?;
     let new_scope = HashMap::from([
         (Scope::Node.into(), any_box!(node)),
         (Scope::DescentMap.into(), any_box!(descent_map)),
@@ -245,6 +246,23 @@ fn enter_scope_specific_node(node: UpdateTree, exec_scopes: &mut ExecutionScopes
     exec_scopes.enter_scope(new_scope);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entering_scope_shares_descent_map() {
+        let mut exec_scopes = ExecutionScopes::new();
+        let descent_map = Arc::new(DescentMap::new());
+        exec_scopes.insert_value(Scope::DescentMap.into(), Arc::clone(&descent_map));
+
+        enter_scope_specific_node(UpdateTree::None, &mut exec_scopes).unwrap();
+
+        let scoped_map: &Arc<DescentMap> = exec_scopes.get_ref(Scope::DescentMap.into()).unwrap();
+        assert!(Arc::ptr_eq(&descent_map, scoped_map));
+    }
 }
 
 pub(crate) fn enter_scope_node(ctx: HintContext<'_>) -> OsHintResult {
@@ -319,8 +337,8 @@ pub(crate) fn enter_scope_descend_edge(ctx: HintContext<'_>) -> OsHintResult {
         };
 
         new_node = match inner_node {
-            InnerNode::Left(left) => *left,
-            InnerNode::Right(right) => *right,
+            InnerNode::Left(left) => Arc::unwrap_or_clone(left),
+            InnerNode::Right(right) => Arc::unwrap_or_clone(right),
             InnerNode::Both(_, _) => return Err(OsHintError::ExpectedSingleChild(i)),
         }
     }

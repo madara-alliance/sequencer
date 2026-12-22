@@ -1,0 +1,15 @@
+[package]
+name = "starknet_os_config"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+license-file.workspace = true
+description = "OS configuration and program hashes for Starknet execution and settlement."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+starknet-types-core = { workspace = true, features = ["hash", "serde"] }

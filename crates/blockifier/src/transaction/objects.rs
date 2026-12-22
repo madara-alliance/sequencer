@@ -17,7 +17,6 @@ use starknet_api::transaction::fields::{
     ValidResourceBounds,
 };
 use starknet_api::transaction::{
-    signed_tx_version,
     Event,
     MessageToL1,
     RevertedTransactionExecutionStatus,
@@ -25,6 +24,7 @@ use starknet_api::transaction::{
     TransactionHash,
     TransactionOptions,
     TransactionVersion,
+    signed_tx_version,
 };
 
 use crate::abi::constants as abi_constants;
@@ -265,6 +265,24 @@ impl TransactionExecutionInfo {
     /// entries, L2-to-L1_payload_lengths, and the number of emitted events.
     pub fn summarize(&self, versioned_constants: &VersionedConstants) -> ExecutionSummary {
         CallInfo::summarize_many(self.non_optional_call_infos(), versioned_constants)
+    }
+
+    /// Adds unpaid proof work to admission without changing the transaction receipt.
+    /// Builtins are already in `summarize_builtins`; including their Sierra weight here
+    /// prevents the proving conversion from subtracting them from unrelated paid steps.
+    pub fn bouncer_resources(
+        &self,
+    ) -> std::borrow::Cow<'_, crate::fee::resources::TransactionResources> {
+        let mut resources = std::borrow::Cow::Borrowed(&self.receipt.resources);
+        for outer in self.non_optional_call_infos_without_fee_transfer() {
+            for call in outer.iter() {
+                if call.unpaid_committed_data_resources != ExecutionResources::default() {
+                    resources.to_mut().computation.tx_extended_vm_resources +=
+                        &call.unpaid_committed_data_resources;
+                }
+            }
+        }
+        resources
     }
 
     pub fn summarize_builtins(&self) -> CairoPrimitiveCounterMap {

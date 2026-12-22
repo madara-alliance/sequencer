@@ -23,7 +23,7 @@ pub fn prepare_virtual_cairo_root() -> io::Result<VirtualCairoRoot> {
     let temp_dir = TempDir::new()?;
 
     let paths = get_cairo_file_paths(&source_root);
-    let replace_by_virtual: HashSet<_> =
+    let mut replace_by_virtual: HashSet<_> =
         paths.iter().filter(|p| is_virtual_file(p)).map(to_non_virtual_path).collect();
 
     // Filter out non-virtual files that have a virtual counterpart.
@@ -36,7 +36,23 @@ pub fn prepare_virtual_cairo_root() -> io::Result<VirtualCairoRoot> {
         let relative = to_non_virtual_path(src_path).strip_prefix(&source_root).unwrap().to_owned();
         let dst_path = temp_dir.path().join(relative);
         std::fs::create_dir_all(dst_path.parent().unwrap())?;
-        std::fs::copy(src_path, dst_path)?;
+        // Client proofs use the upstream virtual OS and its existing PROOF1 allowlist.
+        // Undo the Madara-only committed-data additions in the virtual copy, without
+        // maintaining a second full copy of every affected Cairo file.
+        let overlay = src_path.with_file_name(format!(
+            "{}{VIRTUAL_SUFFIX}.patch",
+            src_path.file_stem().unwrap().to_str().unwrap()
+        ));
+        if overlay.try_exists()? {
+            let source = std::fs::read_to_string(src_path)?;
+            let delta = std::fs::read_to_string(&overlay)?;
+            let patch = diffy::Patch::from_str(&delta).map_err(io::Error::other)?;
+            let virtual_source = diffy::apply(&source, &patch).map_err(io::Error::other)?;
+            std::fs::write(dst_path, virtual_source)?;
+            replace_by_virtual.insert(src_path.to_owned());
+        } else {
+            std::fs::copy(src_path, dst_path)?;
+        }
     }
 
     // Collect sorted relative paths of swapped files.

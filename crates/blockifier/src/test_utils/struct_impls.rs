@@ -216,7 +216,8 @@ impl BlockContext {
         block_max_capacity.n_events = max_n_events_in_block;
         context.bouncer_config = BouncerConfig {
             block_max_capacity,
-            builtin_instance_limits: BuiltinInstanceLimits::default(),
+            builtin_pricing: BuiltinInstanceLimits::default().into(),
+            ..Default::default()
         };
         context
     }

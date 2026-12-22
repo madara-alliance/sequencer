@@ -50,7 +50,7 @@ use crate::execution::native::utils::{
 };
 use crate::execution::secp;
 use crate::execution::syscalls::common_syscall_logic::base_keccak;
-use crate::execution::syscalls::hint_processor::{SyscallExecutionError, OUT_OF_GAS_ERROR_FELT};
+use crate::execution::syscalls::hint_processor::{OUT_OF_GAS_ERROR_FELT, SyscallExecutionError};
 use crate::execution::syscalls::syscall_base::SyscallHandlerBase;
 use crate::execution::syscalls::vm_syscall_utils::{
     SelfOrRevert,
@@ -499,11 +499,6 @@ impl StarknetSyscallHandler for &mut NativeSyscallHandler<'_> {
         let contract_address = ContractAddress::try_from(address)
             .map_err(|error| self.handle_error(remaining_gas, error.into()))?;
 
-        let class_hash = self
-            .base
-            .state
-            .get_class_hash_at(contract_address)
-            .map_err(|e| self.handle_error(remaining_gas, e.into()))?;
         if self.base.context.execution_mode == ExecutionMode::Validate
             && self.base.call.storage_address != contract_address
         {
@@ -518,6 +513,53 @@ impl StarknetSyscallHandler for &mut NativeSyscallHandler<'_> {
             .maybe_block_direct_execute_call(selector)
             .map_err(|e| self.handle_error(remaining_gas, e))?;
 
+        if address == crate::execution::syscalls::committed_data::COMMITTED_DATA_ADDRESS {
+            let before_read = *remaining_gas;
+            let permission = crate::execution::syscalls::committed_data::read_permission(
+                self.base.context.tx_context.block_context.use_committed_data,
+                self.base.context.versioned_constants(),
+            );
+            let result = crate::execution::syscalls::committed_data::read_outcome_with_permission(
+                permission,
+                &self.base.context.tx_context.block_context.committed_data_witnesses,
+                &self.base.context.tx_context.block_context.committed_data_read_set,
+                entry_point_selector,
+                calldata,
+                remaining_gas,
+                &mut self.base.context.committed_data_failure,
+            );
+            let resources = result.as_ref().map_or_else(
+                |_| {
+                    crate::execution::syscalls::committed_data::failed_read_resources(
+                        entry_point_selector,
+                        calldata,
+                    )
+                },
+                |(_, resources)| resources.clone(),
+            );
+            self.base.account_committed_data_read(
+                &resources,
+                result.is_err() && before_read == *remaining_gas,
+            );
+            if before_read != *remaining_gas {
+                self.base
+                    .context
+                    .update_revert_gas_with_next_remaining_gas(GasAmount(*remaining_gas));
+            }
+            let (values, _) = result.map_err(|e| self.handle_error(remaining_gas, e.into()))?;
+            log::debug!(
+                target: "committed_data_native",
+                "Native committed_data system call completed: caller={}",
+                self.base.call.storage_address
+            );
+            return Ok(values);
+        }
+
+        let class_hash = self
+            .base
+            .state
+            .get_class_hash_at(contract_address)
+            .map_err(|e| self.handle_error(remaining_gas, e.into()))?;
         let wrapper_calldata = Calldata(Arc::new(calldata.to_vec()));
 
         let entry_point = CallEntryPoint {
@@ -847,11 +889,22 @@ impl StarknetSyscallHandler for &mut NativeSyscallHandler<'_> {
         current_block: &[u64; 16],
         remaining_gas: &mut u64,
     ) -> SyscallResult<()> {
-        self.pre_execute_syscall(
-            remaining_gas,
-            self.gas_costs().syscalls.sha512_process_block.base_syscall_cost(),
-            SyscallSelector::Sha512ProcessBlock,
-        )?;
+        let cost = self.gas_costs().syscalls.sha512_process_block.base_syscall_cost();
+        // The old VM rejected this selector before subtracting the base syscall cost.
+        if self.base.context.tx_context.block_context.block_info().starknet_version
+            < starknet_api::block::StarknetVersion::V0_14_3
+        {
+            if self.unrecoverable_error.is_some() {
+                return Err(vec![]);
+            }
+            return Err(self.handle_error(
+                remaining_gas,
+                SyscallExecutionError::InvalidSyscallSelector(Felt::from_bytes_be_slice(
+                    b"Sha512ProcessBlock",
+                )),
+            ));
+        }
+        self.pre_execute_syscall(remaining_gas, cost, SyscallSelector::Sha512ProcessBlock)?;
 
         let data_as_bytes = sha2::digest::generic_array::GenericArray::from_exact_iter(
             current_block.iter().flat_map(|x| x.to_be_bytes()),
@@ -999,6 +1052,62 @@ mod test {
     use cairo_native::starknet::U256;
 
     use crate::execution::native::syscall_handler::Secp256Point;
+
+    #[test]
+    fn sha512_remains_unsupported_before_0_14_3() {
+        use super::*;
+        use crate::blockifier_versioned_constants::VERSIONED_CONSTANTS_V0_14_2;
+        use crate::context::{BlockContext, TransactionContext};
+        use crate::execution::entry_point::{EntryPointRevertInfo, SierraGasRevertTracker};
+        use crate::state::cached_state::CachedState;
+        use crate::test_utils::dict_state_reader::DictStateReader;
+        use crate::transaction::objects::CurrentTransactionInfo;
+
+        let selector = Felt::from_bytes_be_slice(b"Sha512ProcessBlock");
+        let mut block_context = BlockContext::create_for_testing();
+        block_context.block_info.starknet_version = starknet_api::block::StarknetVersion::V0_14_2;
+        block_context.versioned_constants = VERSIONED_CONSTANTS_V0_14_2.clone();
+        let tx_context = TransactionContext {
+            block_context: Arc::new(block_context),
+            tx_info: TransactionInfo::Current(CurrentTransactionInfo::create_for_testing()),
+        };
+        let mut context = EntryPointExecutionContext::new(
+            Arc::new(tx_context),
+            ExecutionMode::Execute,
+            false,
+            SierraGasRevertTracker::new(GasAmount(1_000_000)),
+        );
+        context
+            .tracked_resource_stack
+            .push(crate::execution::contract_class::TrackedResource::SierraGas);
+        context.revert_infos.0.push(EntryPointRevertInfo::new(
+            ContractAddress::default(),
+            ClassHash::default(),
+            0,
+            0,
+        ));
+        let mut state = CachedState::<DictStateReader>::default();
+        let mut handler = NativeSyscallHandler::new(
+            ExecutableCallEntryPoint::default(),
+            &mut state,
+            &mut context,
+        );
+        let mut remaining_gas = 1_000_000;
+        let mut hash_state = [7; 8];
+        for _ in 0..2 {
+            assert!(
+                (&mut handler)
+                    .sha512_process_block(&mut hash_state, &[0; 16], &mut remaining_gas,)
+                    .is_err()
+            );
+            assert_eq!(remaining_gas, 0);
+            assert_eq!(hash_state, [7; 8]);
+            assert!(matches!(
+                handler.unrecoverable_error,
+                Some(SyscallExecutionError::InvalidSyscallSelector(value)) if value == selector
+            ));
+        }
+    }
 
     #[test]
     fn infinity_test() {

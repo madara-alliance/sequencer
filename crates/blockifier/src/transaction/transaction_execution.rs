@@ -163,12 +163,13 @@ impl<U: UpdatableState> ExecutableTransaction<U> for Transaction {
             &block_context.to_tx_context(self),
             &tx_execution_info,
             concurrency_mode,
+            None,
         );
         verify_tx_weights_within_max_capacity(
             state,
             &tx_execution_summary,
             &tx_builtin_counters,
-            &tx_execution_info.receipt.resources,
+            &tx_execution_info.bouncer_resources(),
             &tx_state_changes_keys,
             &block_context.bouncer_config,
             &block_context.versioned_constants,

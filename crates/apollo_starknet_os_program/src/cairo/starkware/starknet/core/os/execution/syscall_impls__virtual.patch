@@ -1,0 +1,26 @@
+--- syscall_impls.cairo
++++ syscall_impls.cairo
+@@ -133,4 +132,0 @@
+-from starkware.starknet.core.os.execution.committed_data import (
+-    COMMITTED_DATA_CONTRACT_ADDRESS,
+-    execute_committed_data_call,
+-)
+@@ -187,4 +183 @@
+-    alloc_locals;
+-    local request: CallContractRequest* = cast(
+-        syscall_ptr + RequestHeader.SIZE, CallContractRequest*
+-    );
++    let request = cast(syscall_ptr + RequestHeader.SIZE, CallContractRequest*);
+@@ -194 +186,0 @@
+-    local remaining_gas = remaining_gas;
+@@ -204,8 +195,0 @@
+-    if (request.contract_address == COMMITTED_DATA_CONTRACT_ADDRESS) {
+-        execute_committed_data_call(
+-            request=request,
+-            remaining_gas=remaining_gas,
+-            use_committed_data=block_context.os_global_context.use_committed_data,
+-        );
+-        return ();
+-    }
+@@ -1442 +1425,0 @@
+-        committed_data_cache=outputs.committed_data_cache,
