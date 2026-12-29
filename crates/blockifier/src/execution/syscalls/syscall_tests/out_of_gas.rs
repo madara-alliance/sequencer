@@ -56,3 +56,20 @@ fn test_total_tx_limits_less_than_max_sierra_gas() {
             <= MAX_POSSIBLE_SIERRA_GAS
     );
 }
+
+#[cfg(feature = "cairo_native")]
+#[test]
+fn native_direct_call_reverts_at_max_gas_without_executor_worker() {
+    let contract = FeatureContract::TestContract(CairoVersion::Cairo1(RunnableCairo1::Native));
+    let (mut state, _, _) = initialize_state(contract);
+    let call = CallEntryPoint {
+        entry_point_selector: selector_from_name("test_stack_overflow"),
+        calldata: calldata![felt!(1000000_u128)],
+        initial_gas: MAX_POSSIBLE_SIERRA_GAS,
+        ..trivial_external_entry_point_new(contract)
+    };
+    let execution = call.execute_directly(&mut state).unwrap().execution;
+    assert!(execution.cairo_native);
+    assert!(execution.failed);
+    assert_eq!(execution.retdata, retdata![felt!["0x4f7574206f6620676173"]]);
+}
