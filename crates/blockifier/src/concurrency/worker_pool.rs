@@ -44,18 +44,7 @@ impl<S: StateReader + Send + 'static> WorkerPool<S> {
             .enumerate()
             .map(|(thread_id, receiver)| {
                 let mut thread_builder = std::thread::Builder::new();
-                // When running Cairo natively, the real stack is used and could get overflowed
-                // (unlike the VM where the stack is simulated in the heap as a memory segment).
-                //
-                // We pre-allocate the stack here, and not during Native execution (not trivial), so
-                // it needs to be big enough ahead.
-                // However, making it very big is wasteful (especially with multi-threading).
-                // So, the stack size should support calls with a reasonable gas limit, for
-                // extremely deep recursions to reach out-of-gas before hitting the
-                // bottom of the recursion.
-                //
-                // The gas upper bound is MAX_POSSIBLE_SIERRA_GAS, and sequencers must not raise it
-                // without adjusting the stack size.
+                // Native entry points grow the stack on demand for larger gas budgets.
                 thread_builder = thread_builder.stack_size(stack_size);
                 let worker_thread = WorkerThread {
                     a_thread_panicked: a_thread_panicked.clone(),
