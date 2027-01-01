@@ -344,7 +344,7 @@ mod storage_pricing_tests {
             let costs = &constants.os_constants.gas_costs.syscalls;
             assert_eq!(costs.storage_read.base_syscall_cost(), read);
             assert_eq!(costs.storage_write.base_syscall_cost(), write);
-            assert_eq!(constants.os_constants.execute_max_sierra_gas.0, 1_110_000_000);
+            assert_eq!(constants.os_constants.execute_max_sierra_gas.0, 6_000_000_000);
         }
     }
 }
