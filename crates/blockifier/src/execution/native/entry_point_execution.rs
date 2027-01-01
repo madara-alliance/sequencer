@@ -1,7 +1,10 @@
 use cairo_native::execution_result::{BuiltinStats, ContractExecutionResult};
 use cairo_native::utils::BuiltinCosts;
 use cairo_vm::types::builtin_name::BuiltinName;
+use num_rational::Ratio;
 
+use crate::abi::constants::MAX_POSSIBLE_SIERRA_GAS;
+use crate::blockifier_versioned_constants::CairoNativeStackConfig;
 use crate::execution::call_info::{
     CairoPrimitiveCounterMap,
     CallExecution,
@@ -57,13 +60,27 @@ pub fn execute_entry_point_call(
         .checked_sub(initial_budget)
         .ok_or(PreExecutionError::InsufficientEntryPointGas)?;
 
-    let execution_result = compiled_class.executor.run(
-        entry_point.selector.0,
-        &syscall_handler.base.call.calldata.0.clone(),
-        call_initial_gas,
-        Some(builtin_costs),
-        &mut syscall_handler,
-    );
+    // Native recursion uses the host stack. Direct RPC calls can bypass the executor workers.
+    // Reuse the current stack when it has room, including for nested contract calls.
+    // Use Blockifier's earlier native sizing heuristic (one stack byte per 20 gas).
+    const GAS_PER_STACK_BYTE: u64 = 20;
+    let stack = CairoNativeStackConfig {
+        gas_to_stack_ratio: Ratio::new(1, GAS_PER_STACK_BYTE),
+        max_stack_size: MAX_POSSIBLE_SIERRA_GAS / GAS_PER_STACK_BYTE,
+        min_stack_red_zone: 2 * 1024 * 1024,
+        buffer_size: 5 * 1024 * 1024,
+    };
+    let red_zone = stack.get_stack_size_red_zone(call_initial_gas);
+    let target = stack.get_target_stack_size(red_zone);
+    let execution_result = stacker::maybe_grow(red_zone as usize, target as usize, || {
+        compiled_class.executor.run(
+            entry_point.selector.0,
+            &syscall_handler.base.call.calldata.0.clone(),
+            call_initial_gas,
+            Some(builtin_costs),
+            &mut syscall_handler,
+        )
+    });
 
     syscall_handler.finalize();
 

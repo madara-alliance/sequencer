@@ -368,18 +368,7 @@ impl<S: StateReader + Send> TransactionExecutor<S> {
             let txs = txs.to_vec();
             std::thread::scope(|s| {
                 std::thread::Builder::new()
-                    // when running Cairo natively, the real stack is used and could get overflowed
-                    // (unlike the VM where the stack is simulated in the heap as a memory segment).
-                    //
-                    // We pre-allocate the stack here, and not during Native execution (not
-                    // trivial), so it needs to be big enough ahead.
-                    // However, making it very big is wasteful (especially with multi-threading).
-                    // So, the stack size should support calls with a reasonable gas limit, for
-                    // extremely deep recursions to reach out-of-gas before
-                    // hitting the bottom of the recursion.
-                    //
-                    // The gas upper bound is MAX_POSSIBLE_SIERRA_GAS, and sequencers must not raise
-                    // it without adjusting the stack size.
+                    // Native entry points grow the stack on demand for larger gas budgets.
                     .stack_size(self.config.stack_size)
                     .spawn_scoped(s, || {
                         self.execute_txs_sequentially_inner(&txs, execution_deadline)

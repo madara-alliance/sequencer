@@ -16,6 +16,7 @@ cairo_native = [
   "dep:apollo_compilation_utils",
   "dep:apollo_compile_to_native",
   "dep:cairo-native",
+  "dep:stacker",
 ]
 mocks = []
 native_blockifier = []
@@ -82,6 +83,7 @@ semver.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["arbitrary_precision"] }
 sha2.workspace = true
+stacker = { workspace = true, optional = true }
 starknet-types-core.workspace = true
 starknet_api.workspace = true
 strum = { workspace = true, features = ["derive"] }
